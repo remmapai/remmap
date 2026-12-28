@@ -191,5 +191,7 @@ Output formats include `text`, `json`, `jsonl`, `sarif`, `ocsf`, `ecs`, `cef`, `
 See [docs/INSTALL.md](docs/INSTALL.md) for full installation, `remmap watch` configuration, OS log fallback notes, and copy-paste SIEM handoff configs (`integrations/siem/` and `integrations/snowflake/`).
 
 [![remmapai/remmap MCP server](https://glama.ai/mcp/servers/remmapai/remmap/badges/score.svg)](https://glama.ai/mcp/servers/remmapai/remmap)
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-remmapai-remmap-47594d9c/badge.svg)](https://www.tensorblock.co/mcp/servers/github-remmapai-remmap-47594d9c)
+
 
 <!-- mcp-name: com.remmap/remmap -->
