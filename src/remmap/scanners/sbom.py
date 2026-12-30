@@ -115,7 +115,10 @@ def _scan_cyclonedx(data: dict, target: str, result: ScanResult) -> None:
         cname = str(comp.get("name") or f"component[{idx}]")
         cver = str(comp.get("version") or "").strip()
         purl = str(comp.get("purl") or "").strip()
-        if not cver or not purl:
+        # "file" components are files inside the subject, not packages: version, purl
+        # and license do not apply to them (their hashes are still checked below).
+        is_file_component = str(comp.get("type") or "").strip().lower() == "file"
+        if not is_file_component and (not cver or not purl):
             missing_id_comps.append(cname)
         if cver and _FLOATING_VER_RE.match(cver):
             floating_hits.append(f"{cname}@{cver}")
@@ -125,7 +128,9 @@ def _scan_cyclonedx(data: dict, target: str, result: ScanResult) -> None:
             missing_hash_comps.append(cname)
 
         lics = _extract_cdx_licenses(comp)
-        if not lics or all(l.upper() in ("NOASSERTION", "NONE", "UNKNOWN") for l in lics):
+        if is_file_component and not lics:
+            pass
+        elif not lics or all(l.upper() in ("NOASSERTION", "NONE", "UNKNOWN") for l in lics):
             missing_lic_comps.append(cname)
         else:
             joined = " ".join(lics)

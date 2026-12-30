@@ -53,6 +53,14 @@ jobs:
           upload-release-assets: false
           dependency-snapshot: false
 
+      - name: Normalize the release SBOM
+        run: python scripts/normalize_release_sbom.py "sbom/remmap-${{ steps.version.outputs.version }}.cdx.json" --wheel "dist/*.whl"
+
+      - name: Check the release SBOM with RemMap
+        run: |
+          python -m pip install --no-deps dist/*.whl
+          remmap sbom "sbom/remmap-${{ steps.version.outputs.version }}.cdx.json" --fail-on medium
+
       - name: Attest build provenance for the sdist and wheel
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

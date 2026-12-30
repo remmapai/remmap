@@ -334,7 +334,6 @@ class Publisher:
                 "--signer-workflow", self.repo + "/.github/workflows/binaries.yml",
                 "--deny-self-hosted-runners",
                 "--predicate-type", predicate,
-                "--cert-identity-regex", self.identity_regex(),
                 "--format", "json",
             ], check=False)
             if p.returncode == 0:

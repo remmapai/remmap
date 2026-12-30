@@ -38,9 +38,9 @@ RULES: tuple[Rule, ...] = (
         title="Missing or unsupported SBOM format or specification version",
         severity="critical",
         category="schema",
-        reference="NTIA Automation / CycloneDX 1.4-1.6 / SPDX 2.2-2.3",
-        description="Document is not a recognized CycloneDX (1.4/1.5/1.6) or SPDX (2.2/2.3) JSON SBOM.",
-        remediation="Generate the SBOM in CycloneDX JSON 1.4-1.6 or SPDX JSON 2.2-2.3 format.",
+        reference="NTIA Automation / CycloneDX 1.4-1.7 / SPDX 2.2-2.3",
+        description="Document is not a recognized CycloneDX (1.4/1.5/1.6/1.7) or SPDX (2.2/2.3) JSON SBOM.",
+        remediation="Generate the SBOM in CycloneDX JSON 1.4-1.7 or SPDX JSON 2.2-2.3 format.",
     ),
     Rule(
         id="SBOM002",

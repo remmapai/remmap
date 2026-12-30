@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+- `remmap sbom` accepts CycloneDX 1.7 documents, which are backward compatible with 1.4-1.6.
+- `remmap sbom` no longer requires package identity (version, purl/cpe, supplier, license) or dependency-graph membership for CycloneDX `file` components; file hashes are still checked.
+- Release workflow: the CycloneDX SBOM attached to GitHub releases is normalized into a package SBOM (primary component is the released package with the wheel SHA-256, cleaned CPE identifiers, dependency graph) and checked with `remmap sbom --fail-on medium` before upload.
+
 ## [0.21.0] - 2026-12-29
 
 ### Added

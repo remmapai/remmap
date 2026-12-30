@@ -1,4 +1,4 @@
-"""Core offline SBOM validator for CycloneDX (1.4-1.6) and SPDX (2.2-2.3) JSON."""
+"""Core offline SBOM validator for CycloneDX (1.4-1.7) and SPDX (2.2-2.3) JSON."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from typing import Any
 
 from remmap.scanners._sbom_validator.rules import RULES_BY_ID, SEVERITY_ORDER
 
-SUPPORTED_CDX_VERSIONS = {"1.4", "1.5", "1.6"}
+SUPPORTED_CDX_VERSIONS = {"1.4", "1.5", "1.6", "1.7"}
 SUPPORTED_SPDX_VERSIONS = {"SPDX-2.2", "SPDX-2.3"}
 
 FLOATING_VERSION_RE = re.compile(
@@ -253,7 +253,7 @@ def validate_cyclonedx(data: dict[str, Any], file_path: str) -> FileReport:
                 rule_id="SBOM001",
                 file=file_path,
                 component="<document>",
-                message=f"Unsupported or missing CycloneDX specVersion '{spec_version}' (supported: 1.4, 1.5, 1.6).",
+                message=f"Unsupported or missing CycloneDX specVersion '{spec_version}' (supported: 1.4, 1.5, 1.6, 1.7).",
             )
         )
 
@@ -359,6 +359,7 @@ def validate_cyclonedx(data: dict[str, Any], file_path: str) -> FileReport:
     with_supplier = 0
     with_strong_hash = 0
     with_license = 0
+    package_components = 0
     comp_refs: list[tuple[str, str]] = []
 
     for idx, comp in enumerate(components):
@@ -368,6 +369,12 @@ def validate_cyclonedx(data: dict[str, Any], file_path: str) -> FileReport:
         version = str(comp.get("version", "")).strip()
         bom_ref = str(comp.get("bom-ref", "")).strip()
         label = name or bom_ref or f"components[{idx}]"
+        # CycloneDX "file" components describe files inside the subject, not packages:
+        # they carry hashes, but package identity (version, purl/cpe, supplier, license)
+        # and dependency-graph membership do not apply to them.
+        is_file_component = str(comp.get("type", "")).strip().lower() == "file"
+        if not is_file_component:
+            package_components += 1
 
         if bom_ref:
             if bom_ref in seen_refs:
@@ -381,7 +388,8 @@ def validate_cyclonedx(data: dict[str, Any], file_path: str) -> FileReport:
                 )
             seen_refs.add(bom_ref)
             all_valid_refs.add(bom_ref)
-            comp_refs.append((bom_ref, label))
+            if not is_file_component:
+                comp_refs.append((bom_ref, label))
 
         has_name = bool(name)
         if not has_name:
@@ -395,7 +403,9 @@ def validate_cyclonedx(data: dict[str, Any], file_path: str) -> FileReport:
             )
 
         has_version = _is_nonempty(version)
-        if not has_version:
+        if is_file_component:
+            pass
+        elif not has_version:
             findings.append(
                 Finding(
                     rule_id="SBOM009",
@@ -414,12 +424,16 @@ def validate_cyclonedx(data: dict[str, Any], file_path: str) -> FileReport:
                 )
             )
 
-        if has_name and has_version:
+        if is_file_component:
+            pass
+        elif has_name and has_version:
             with_name_version += 1
 
         purl = str(comp.get("purl", "")).strip()
         cpe = str(comp.get("cpe", "")).strip()
-        if not purl and not cpe:
+        if is_file_component:
+            pass
+        elif not purl and not cpe:
             findings.append(
                 Finding(
                     rule_id="SBOM011",
@@ -463,13 +477,15 @@ def validate_cyclonedx(data: dict[str, Any], file_path: str) -> FileReport:
             for h in raw_hashes:
                 if isinstance(h, dict) and h.get("alg") and h.get("content") is not None:
                     hash_pairs.append((str(h["alg"]), str(h["content"])))
-        if _validate_hashes(hash_pairs, file_path, label, findings):
+        if _validate_hashes(hash_pairs, file_path, label, findings) and not is_file_component:
             with_strong_hash += 1
 
         supplier = comp.get("supplier")
         sup_name = supplier.get("name") if isinstance(supplier, dict) else supplier
         has_sup = _is_nonempty(sup_name) or _is_nonempty(comp.get("publisher")) or _is_nonempty(comp.get("author"))
-        if not has_sup:
+        if is_file_component:
+            pass
+        elif not has_sup:
             findings.append(
                 Finding(
                     rule_id="SBOM017",
@@ -482,7 +498,9 @@ def validate_cyclonedx(data: dict[str, Any], file_path: str) -> FileReport:
             with_supplier += 1
 
         licenses = comp.get("licenses")
-        if not isinstance(licenses, list) or len(licenses) == 0:
+        if is_file_component and (licenses is None or licenses == []):
+            pass
+        elif not isinstance(licenses, list) or len(licenses) == 0:
             findings.append(
                 Finding(
                     rule_id="SBOM021",
@@ -616,7 +634,7 @@ def validate_cyclonedx(data: dict[str, Any], file_path: str) -> FileReport:
         has_timestamp_valid=has_ts_valid,
         has_author_or_tool=has_author_or_tool,
         has_root=has_root,
-        total_components=len(components),
+        total_components=package_components,
         with_name_version=with_name_version,
         with_unique_id=with_unique_id,
         with_supplier=with_supplier,
