@@ -218,7 +218,7 @@ def test_action_badge_input_is_opt_in_and_pinned() -> None:
     text = (ROOT / "action.yml").read_text()
     assert "\n  badge:\n" in text
     assert 'default: "false"' in text.split("\n  badge:\n", 1)[1].split("badge-fail-on")[0]
-    assert "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" in text
+    assert "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9" in text
 
 
 def test_pre_commit_hooks_manifest_defines_remmap_scan() -> None:

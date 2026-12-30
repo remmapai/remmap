@@ -260,8 +260,8 @@ def test_run_remmap_step_writes_summary_and_exit_code(tmp_path: Path):
     assert re.search(r"\| \d+ \| \d+ \| \d+ \| \d+ \| \d+ \| \d+ \|", text), text
 
 PINNED_USES = {
-    "actions/setup-python": "a26af69be951a213d495a4c3e4e4022e16d87065",  # v5.6.0
-    "github/codeql-action/upload-sarif": "107d1bed955603d0450c957e04541fd3660ec063",  # v3.39.7
+    "actions/setup-python": "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",  # v7.1.0
+    "github/codeql-action/upload-sarif": "536ab0cf61cdc964bbc218ac93b5274e7c297b2c",  # v4.39.7
 }
 SHA_USE_RE = re.compile(
     r"^\s*(?:-\s+)?uses:\s+(?P<action>[^@\s]+)@(?P<sha>[0-9a-f]{40})\s+#\s+(?P<version>v\d+\.\d+\.\d+)\s*$",
