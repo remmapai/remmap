@@ -20,19 +20,15 @@ permissions:
 
 jobs:
   build:
-    name: ${{ matrix.alternate && 'Build macOS alternate (macos-26)' || format('Build ({0})', matrix.asset) }}
+    name: ${{ format('Build ({0})', matrix.asset) }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            asset: remmap-darwin-arm64
-            ext: ""
           - os: macos-26
             asset: remmap-darwin-arm64
             ext: ""
-            alternate: true
           - os: macos-26-intel
             asset: remmap-darwin-x86_64
             ext: ""
@@ -143,7 +139,7 @@ jobs:
       - name: Upload binary artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.alternate && 'fallback-macos-26-binary-remmap-darwin-arm64' || format('binary-{0}', matrix.asset) }}
+          name: ${{ format('binary-{0}', matrix.asset) }}
           path: |
             dist-bin/${{ matrix.asset }}${{ matrix.ext }}
             dist-bin/${{ matrix.asset }}${{ matrix.ext }}.source.json

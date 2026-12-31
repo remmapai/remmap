@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Fixed
+- **Standalone binary builds**: Apple silicon macOS binaries are built once on the macos-26 runner, avoiding delays from the unavailable macos-15 runner.
 - **Duplicate MCP configurations (OPT003)**: separates independent example projects, configuration templates, benchmark data, and client-specific plugin configurations.
 - **Skill installation commands (SKL011)**: ignores Markdown instructions that prohibit npx or uvx commands and images embedded only for display.
 - **Skill script execution (SKL034)**: distinguishes explicitly typed argument-list callbacks from child_process shell execution.

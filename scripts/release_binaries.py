@@ -28,7 +28,7 @@ SLSA = "https://slsa.dev/provenance/v1"
 ASSOCIATION = "https://github.com/remmapai/remmap/attestations/binary-release/v1"
 
 SPECS = {
-    "remmap-darwin-arm64": ("mach", 0x0100000C, "macos-15"),
+    "remmap-darwin-arm64": ("mach", 0x0100000C, "macos-26"),
     "remmap-darwin-x86_64": ("mach", 0x01000007, "macos-26-intel"),
     "remmap-linux-arm64": ("elf", 183, "ubuntu-24.04-arm"),
     "remmap-linux-x86_64": ("elf", 62, "ubuntu-24.04"),
@@ -131,13 +131,6 @@ def unavailable(job):
 def candidates(name):
     asset = name.removesuffix(".exe")
     result = [(f"Build ({asset})", "binary-" + asset, "primary", SPECS[name][2])]
-    if name == "remmap-darwin-arm64":
-        result.append((
-            "Build macOS alternate (macos-26)",
-            "fallback-macos-26-binary-" + asset,
-            "primary",
-            "macos-26",
-        ))
     if name.startswith("remmap-darwin-"):
         result.append((
             "Fallback macOS builds (xcode-27)",

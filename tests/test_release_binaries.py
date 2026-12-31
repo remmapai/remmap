@@ -139,7 +139,7 @@ class Env:
 
         self.cls = TestPublisher
 
-    def new_run(self, missing=(), failed=(), alternate=False):
+    def new_run(self, missing=(), failed=()):
         self.count += 1
         self.generation += 1
         root = self.root / f"run-{self.count}"
@@ -149,9 +149,7 @@ class Env:
         for name in rb.SPECS:
             for index, (job_name, artifact, kind, label) in enumerate(rb.candidates(name)):
                 if kind == "primary":
-                    success = name not in missing and (index == 0 or (alternate and name == ARM))
-                    if name == ARM and alternate:
-                        success = index == 1
+                    success = name not in missing
                     if name in failed:
                         success = False
                     smoke = "Smoke-test binary (Windows)" if name.endswith(".exe") else "Smoke-test binary (Unix)"
@@ -244,7 +242,7 @@ def test_partial_retry_and_incremental_completion(env):
     env.execute(missing=[ARM])
     assert env.gh.data == before
 
-    env.execute(alternate=True)
+    env.execute()
     env.assert_consistent(set(rb.SPECS))
     for name in PARTIAL:
         assert env.gh.data[name] == before[name]
@@ -376,7 +374,13 @@ def test_workflow_preserves_retry_inputs_and_verification(env):
     inputs = triggers["workflow_dispatch"]["inputs"]
     assert set(inputs) == {"release_tag", "macos_fallback"}
     matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
-    assert {m["os"] for m in matrix if m["asset"] == ARM} == {"macos-15", "macos-26"}
+    assert [m for m in matrix if m["asset"] == ARM] == [
+        {"os": "macos-26", "asset": ARM, "ext": ""}
+    ]
+    # Every platform has one primary build, matching the publisher's selection rules.
+    assert all(not m.get("alternate") for m in matrix)
+    expected = sorted((name.removesuffix(".exe"), spec[2]) for name, spec in rb.SPECS.items())
+    assert sorted((m["asset"], m["os"]) for m in matrix) == expected
     for job in workflow["jobs"].values():
         assert "self-hosted" not in str(job["runs-on"])
         for step in job["steps"]:
