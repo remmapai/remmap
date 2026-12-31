@@ -613,6 +613,55 @@ def _find_json_value_line(raw_text: str, value: str, server_name: str = "") -> i
     return raw_text.count("\n", 0, pos) + 1
 
 
+_JSON_LOCATION_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|[{}\[\],:]|[^\s{}\[\],:"]+', re.S)
+
+
+def _find_mcp_package_line(raw_text: str, package: str, server_name: str) -> int:
+    """Locate the package argument inside its own MCP server object."""
+    fallback = _find_json_value_line(raw_text, package, server_name)
+    if not raw_text or not package:
+        return fallback
+    try:
+        data = json.loads(raw_text)
+    except (ValueError, RecursionError):
+        return fallback
+    if not isinstance(data, dict):
+        return fallback
+    container = next((k for k in ("mcpServers", "mcp_servers", "servers") if data.get(k)), None)
+    if container is None:
+        return fallback
+
+    frames: list[dict[str, Any]] = []
+    partial: int | None = None
+    tokens = list(_JSON_LOCATION_TOKEN.finditer(raw_text))
+    for i, token in enumerate(tokens):
+        t = token.group()
+        if t in ("{", "["):
+            if frames:
+                parent = frames[-1]
+                path = parent["path"] + ((parent["key"],) if parent["type"] == "{" else (None,))
+            else:
+                path = ()
+            frames.append({"type": t, "path": path, "key": None})
+        elif t in ("}", "]"):
+            if frames:
+                frames.pop()
+        elif t.startswith('"') and frames:
+            value = json.loads(t)
+            frame = frames[-1]
+            if frame["type"] == "{" and i + 1 < len(tokens) and tokens[i + 1].group() == ":":
+                frame["key"] = value
+            elif frame["type"] == "[" and frame["path"] == (container, server_name, "args"):
+                if value == package:
+                    return raw_text.count("\n", 0, token.start()) + 1
+                if partial is None and (
+                    any(value == flag + package for flag in ("--package=", "--from=", "-p="))
+                    or (len(value.split()) > 1 and package in value.split())
+                ):
+                    partial = raw_text.count("\n", 0, token.start()) + 1
+    return partial if partial is not None else fallback
+
+
 def _audit_mcp_json(data: Any, rel: str, raw_text: str = "") -> list[Finding]:
     findings: list[Finding] = []
     if not isinstance(data, dict):
@@ -779,7 +828,7 @@ def _audit_mcp_json(data: Any, rel: str, raw_text: str = "") -> list[Finding]:
                             "MCP007",
                             rel,
                             f"MCP server '{sname}' runs unpinned package '{pkg_args[0]}' via {cmd_base}.",
-                            line=_find_json_value_line(raw_text, pkg_args[0], sname),
+                            line=_find_mcp_package_line(raw_text, pkg_args[0], sname),
                             evidence=f"{cmd} {' '.join(args)}",
                         )
                     )
@@ -794,7 +843,7 @@ def _audit_mcp_json(data: Any, rel: str, raw_text: str = "") -> list[Finding]:
                             "MCP007",
                             rel,
                             f"MCP server '{sname}' runs unpinned package '{launch_package}' via {launcher}.",
-                            line=_find_json_value_line(raw_text, launch_package, sname),
+                            line=_find_mcp_package_line(raw_text, launch_package, sname),
                             evidence=f"{launcher}: {launch_package}",
                         )
                     )

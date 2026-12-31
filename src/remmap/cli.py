@@ -1303,12 +1303,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             rendered = json.dumps(rep.to_dict(), indent=2) + "\n" if args.format == "json" else format_init_text(rep)
             sys.stdout.write(rendered)
             return 0
-        if args.integrations and not any((args.pre_commit, args.github_action, args.claude_hook, args.pre_tool_hook, args.mcp, args.cursor, args.vscode, args.codex)):
+        if args.integrations:
             args.pre_commit = args.github_action = args.claude_hook = args.mcp = True
             root = Path(args.target).resolve()
-            args.cursor = (root / ".cursor").is_dir()
-            args.vscode = (root / ".vscode").is_dir()
-            args.codex = (root / ".codex").is_dir()
+            args.cursor = args.cursor or (root / ".cursor").is_dir()
+            args.vscode = args.vscode or (root / ".vscode").is_dir()
+            args.codex = args.codex or (root / ".codex").is_dir()
         rep = run_init(
             args.target,
             pre_commit=args.pre_commit,

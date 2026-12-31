@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Initialization integrations**: combining `remmap init --integrations` with individual integration flags now installs all requested integrations.
+- **MCP environment transmission (MCP044)**: analyzes comma-separated JavaScript declarations separately and distinguishes boolean environment checks from transmitted data.
+- **Skill reference checks (SKL036)**: recognizes continued output instructions, declared workspace aliases, consumer-project files, compiled package entry points, naming examples, and lists loaded from other repositories.
+- **MCP launcher pinning (MCP007)**: locates unpinned packages on the package argument within the corresponding server configuration.
+- **Ollama browser origins (MDL043)**: evaluates structured JSON configuration and ignores cached text that merely quotes environment settings.
+
 ## [0.28.4] - 2026-12-31
 
 ### Added

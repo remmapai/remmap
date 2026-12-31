@@ -297,11 +297,79 @@ def _ignored(line: str) -> bool:
     return bool(re.match(r"""\s*(?:#|//|/\*|\*\s|(?:RUN\s+)?echo\b|printf\b|(?:description|help)\s*:)""", line, re.I))
 
 
+_JSON_ORIGIN_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|[{}\[\],:]|[^\s{}\[\],:"]+', re.S)
+_JSON_ORIGIN_ENTRY = re.compile(r"OLLAMA_ORIGINS\s*=\s*([^\r\n]*)")
+
+
+def _json_ollama_origins(rel: str, text: str) -> list[Finding]:
+    """Read structured Ollama environment settings from JSON configuration."""
+    try:
+        json.loads(text.lstrip("\ufeff"))
+    except (ValueError, RecursionError):
+        return []
+    hits: dict[int, str] = {}
+    frames: list[dict] = []
+    tokens = list(_JSON_ORIGIN_TOKEN.finditer(text))
+
+    def record(token) -> None:
+        hits[text.count("\n", 0, token.start()) + 1] = "OLLAMA_ORIGINS=*"
+
+    for i, token in enumerate(tokens):
+        t = token.group()
+        if t in ("{", "["):
+            parent = frames[-1] if frames else None
+            frames.append({"type": t, "key": None, "fields": {}, "parent": parent})
+        elif t in ("}", "]"):
+            if not frames:
+                continue
+            frame = frames.pop()
+            if frame["type"] == "{":
+                fields = frame["fields"]
+                name = fields.get("name") or fields.get("Key")
+                value = fields.get("value") or fields.get("Value")
+                if name and name[0] == "OLLAMA_ORIGINS" and value and _universal_origin(value[0]):
+                    record(name[1])
+        elif t.startswith('"') and frames:
+            value = json.loads(t)
+            frame = frames[-1]
+            if frame["type"] == "{" and i + 1 < len(tokens) and tokens[i + 1].group() == ":":
+                frame["key"] = value
+            elif frame["type"] == "{":
+                key = frame["key"]
+                frame["fields"][key] = (value, token)
+                if key == "OLLAMA_ORIGINS" and _universal_origin(value):
+                    record(token)
+                elif key == "OLLAMA_ORIGINS":
+                    continue
+                elif len(frames) >= 2:
+                    parent = frames[-2]
+                    if (
+                        parent
+                        and parent["type"] == "{"
+                        and parent.get("key") in {"data", "stringData"}
+                        and parent["fields"].get("kind", (None,))[0] == "ConfigMap"
+                    ):
+                        suffix = Path(str(key)).suffix.lower()
+                        if suffix in {".env", ".yaml", ".yml", ".json", ".sh"}:
+                            if scan_ollama_origins(str(key), value):
+                                record(token)
+            elif frame["type"] == "[":
+                entry = _JSON_ORIGIN_ENTRY.fullmatch(value)
+                if entry and _universal_origin(entry.group(1)):
+                    record(token)
+    return _findings("MDL043", rel, hits)
+
+
 def scan_ollama_origins(rel: str, text: str) -> list[Finding]:
     if "OLLAMA_ORIGINS" not in text:
         return []
     suffix = Path(rel).suffix.lower()
     hits: dict[int, str] = {}
+    if suffix == ".json":
+        try:
+            return _json_ollama_origins(rel, text)
+        except (ValueError, RecursionError, MemoryError):
+            return []
     try:
         if suffix == ".py":
             tree = ast.parse(text)

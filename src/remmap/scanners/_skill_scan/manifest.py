@@ -662,6 +662,120 @@ def _reference_is_example_placeholder(lines: list[str], line_no: int, rel: str) 
     return False
 
 
+def _reference_is_declared_nonbundled(lines: list[str], line_no: int, rel: str) -> bool:
+    """Recognize explicitly described output, workspace, and upstream skill references."""
+    if not (0 < line_no <= len(lines)):
+        return False
+    line = lines[line_no - 1]
+    if _explicit_skill_link(line, rel):
+        return False
+    bt = _BT
+    quoted = bt + rel + bt
+    if quoted not in line:
+        quoted = bt + "./" + rel + bt
+        if quoted not in line:
+            return False
+    before = line.split(quoted, 1)[0]
+    previous = lines[line_no - 2].strip() if line_no > 1 else ""
+    item = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+")
+
+    # A sentence can wrap immediately before the output path.
+    if previous and line.lstrip().startswith(quoted):
+        if re.search(
+            r"(?i)\b(?:write|writes|save|saves|store|stores|record|records|export|exports|append|appends|output|outputs)\b"
+            r"[^.;\n]*\b(?:to|into|as)\s*$",
+            previous,
+        ):
+            return True
+
+    # Directories declared as aliases for the user's own workspace.
+    if "/" in rel and not rel.startswith("../"):
+        directory = rel.split("/", 1)[0] + "/"
+        alias_text = bt + directory + bt
+        for declaration in lines:
+            if alias_text not in declaration:
+                continue
+            alias = re.search(
+                re.escape(alias_text)
+                + r"\s+(?:is|serves as)\s+(?:(?:a|an)\s+)?(?:shorthand|alias|abbreviation)\s+for\s+([^.;\n]*)",
+                declaration, re.I,
+            )
+            if not alias:
+                continue
+            target = alias.group(1)
+            if re.search(r"(?i)\b(?:bundled|included|this skill|skill directory)\b", target):
+                continue
+            if re.search(
+                r"(?i)\b(?:personal|user(?:'s|’s)?|workspace|system prompt|home directory|consumer|external)\b",
+                declaration,
+            ):
+                return True
+
+    # Record a user choice in a file belonging to the consuming project.
+    record = re.search(
+        r"(?i)(?:^|[.!?;]\s+|\*\*\s*)(?:(?:[-*+]|\d+[.)])\s+)?record\s+([^.;\n]{1,100}?)\s+(?:in|into|to)\s+$",
+        before.strip() + (" " if before.endswith(" ") else ""),
+    )
+    if record and bt not in record.group(1) and not re.search(r"(?i)\b(?:from|read|using|according)\b", record.group(1)):
+        return True
+
+    # Compiled package entry points are produced by the consuming project's build.
+    if re.fullmatch(r"(?:lib|dist|build)/[A-Za-z0-9_./-]+\.(?:js|mjs|cjs|d\.ts)", rel):
+        context = line
+        if previous and not item.match(line) and not line.lstrip().startswith("#"):
+            context = previous + " " + line
+        is_exports = re.search(
+            r"(?i)\b(?:configure|set|define|declare|update|add|specify)\b[^.\n]{0,50}\bexports\b"
+            r"|\bexports\b[^.\n]{0,30}\b(?:map|field|entry|entries|should point|points to)\b",
+            context,
+        )
+        is_package_entry = re.search(
+            r"(?i)\bpackage\.json\b[^.\n]{0,80}\b(?:main|module|types|exports)\b"
+            r"|\b(?:main|module|types|exports)\b[^.\n]{0,50}\bpackage\.json\b",
+            context,
+        )
+        if (is_exports or is_package_entry) and not re.search(
+            r"(?i)\b(?:run|execute|read|open|load)\s+(?:the\s+)?(?:bundled|included|provided)?\s*$", before
+        ):
+            return True
+
+    # Naming-convention examples for files the agent is instructed to save.
+    naming = re.search(r"(?i)\bnamed\s+(?:by|after)\s+[^()\n.;]{0,80}\(([^()]*)$", before)
+    if naming and re.search(
+        r"(?i)\b(?:save|saves|write|writes|store|stores|create|creates|generate|generates)\b",
+        before[:naming.start()],
+    ):
+        examples = naming.group(1)
+        if re.fullmatch(
+            r"(?:\s*" + re.escape(bt) + r"[^" + re.escape(bt) + r"\n]+" + re.escape(bt)
+            + r"\s*(?:,|and|or)?\s*)*",
+            examples,
+        ):
+            return True
+
+    # The introduction to this list states where its files are obtained.
+    if item.match(line):
+        for j in range(line_no - 2, -1, -1):
+            intro = lines[j].strip()
+            if not intro or item.match(lines[j]):
+                continue
+            if intro.startswith(("#", bt * 3)):
+                break
+            if re.search(
+                r"(?i)\b(?:not available locally|not present locally|not bundled with this skill|not included in this skill)\b",
+                intro,
+            ) or re.search(
+                r"(?i)(?:\b(?:load|fetch|download|retrieve|read)\s+(?:these|the following)\s+(?:files|resources|documents)"
+                r"|\b(?:these|the following)\s+(?:files|resources|documents)\s+(?:come|are loaded|are downloaded|are fetched))"
+                r"\s+from\s+(?:" + re.escape(bt) + r"[\w.-]+/[\w.-]+" + re.escape(bt)
+                + r"|https?://|another\s+repository\b|the upstream\b|an external\b)",
+                intro,
+            ):
+                return True
+            break
+    return False
+
+
 def check_referenced_file_integrity(skill_dir: Path, skill_md_path: Path, skill_text: str) -> list[Finding]:
     """Verify SKILL.md local references exist (SKL036) and flag unreferenced/hidden scripts (SKL037)."""
     findings: list[Finding] = []
@@ -694,6 +808,8 @@ def check_referenced_file_integrity(skill_dir: Path, skill_md_path: Path, skill_
             found = True
         if not found and _reference_is_external_or_output(text_lines, line_no, rel, skill_dir, bases):
             found = True
+        if not found and _reference_is_declared_nonbundled(text_lines, line_no, rel):
+            continue
         if not found and (
             _reference_is_illustrative(text_lines, line_no, rel)
             or _reference_is_example_placeholder(text_lines, line_no, rel)

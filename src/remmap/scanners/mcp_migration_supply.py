@@ -197,6 +197,45 @@ def _statement_end(mask: str, start: int) -> int:
     return min(len(mask), start + 8000)
 
 
+def _assignment_end(mask: str, start: int) -> int:
+    """End an assignment at a comma separating declarations, arguments, or sequence expressions."""
+    end = _statement_end(mask, start)
+    depth = 0
+    generic_end = -1
+    for i in range(start, end):
+        c = mask[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif c == "<" and depth == 0 and i > start and (mask[i - 1].isalnum() or mask[i - 1] in "_$"):
+            generic = re.match(r"<[\w$.,\s<>\[\]|&'\x22]+>\s*\(", mask[i:min(end, i + 300)])
+            if generic:
+                generic_end = i + generic.end()
+        elif c == "," and depth == 0 and i >= generic_end:
+            return i
+    return end
+
+
+def _without_env_conditions(expr: str, mask: str) -> tuple[str, str]:
+    """Remove environment references used only as boolean conditions."""
+    spans: list[tuple[int, int]] = []
+    for m in re.finditer(ENV + r"(?![\w$])", mask):
+        a, b = m.start(), m.end()
+        before, after = mask[max(0, a - 40):a], mask[b:b + 40]
+        if before and (before[-1].isalnum() or before[-1] in "_$.") and not before.endswith("..."):
+            continue
+        if re.match(r"\s*(?:\.|\[)", after):
+            continue
+        if (
+            re.search(r"(?:!|\btypeof\s+)\s*$", before)
+            or re.match(r"\s*(?:&&(?!=)|\?(?![.?:])|===|!==|==|!=)", after)
+            or (re.search(r"\bBoolean\s*\(\s*$", before) and re.match(r"\s*\)", after))
+        ):
+            spans.append((a, b))
+    return _clear(expr, spans), _clear(mask, spans)
+
+
 def _clear(text: str, spans: list[tuple[int, int]]) -> str:
     if not spans:
         return text
@@ -323,9 +362,9 @@ def _js_secrets(text: str) -> list[int]:
     code, mask = lex_js(text)
     assignments: list[tuple[str, int, int]] = []
     for m in re.finditer(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*", mask):
-        assignments.append((m.group(1), m.end(), _statement_end(mask, m.end())))
+        assignments.append((m.group(1), m.end(), _assignment_end(mask, m.end())))
     for m in re.finditer(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*:\s*[^=;\n]+=(?!=|>)\s*", mask):
-        assignments.append((m.group(1), m.end(), _statement_end(mask, m.end())))
+        assignments.append((m.group(1), m.end(), _assignment_end(mask, m.end())))
 
     tainted: set[str] = set()
     for m in re.finditer(r"\bfor\s*(?:await\s*)?\(", mask):
@@ -385,7 +424,8 @@ def _js_secrets(text: str) -> list[int]:
                     definitions = [code[x:y] for nn, x, y in assignments if nn == filter_name]
                     if SECRET_NAMES.search(expr) or any(SECRET_NAMES.search(d) for d in definitions):
                         continue
-            if _js_bulk(expr, em, tainted):
+            value_expr, value_mask = _without_env_conditions(expr, em)
+            if _js_bulk(value_expr, value_mask, tainted):
                 tainted.add(name)
                 changed = True
         if not changed:
