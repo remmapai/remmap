@@ -2,7 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- **MCP tool schema reference rule (MCP045)**: flags non-local $ref values (http(s) URLs, file URLs, absolute paths, and parent-directory traversal) in MCP tool inputSchema and outputSchema. remmap scan detects tools/list JSON, and schema-audit no longer treats JSON-RPC tool lists as JSON-LD.
+- **MCP client schema resolver rule (MCP046)**: flags MCP client code that resolves tool schema references with jsonref, jsonschema RefResolver, a referencing Registry retrieve callback, or json-schema-ref-parser without restricting remote and file resolution.
+- **Plugin bundle scanner (PLG001-PLG003)**: reviews Cursor, Claude Code, Codex, and Antigravity plugin bundles as one trust unit, flagging risky hook commands, unpinned or plaintext plugin MCP servers, and components that escape the bundle or conflict with bundled skills. The scanner belongs to the ai-security module.
+
 ### Fixed
+- **Skill reference checks (SKL036)**: ignores output and state files that a skill, its hooks, or the agent append to or create at runtime, while still reporting missing bundled resources.
 - **GitHub Action documentation**: README workflow examples pin the v0.28.4 release commit, which supports the `pr-comment` input.
 - **Standalone binary builds**: Apple silicon macOS binaries are built once on the macos-26 runner, avoiding delays from the unavailable macos-15 runner.
 - **Duplicate MCP configurations (OPT003)**: separates independent example projects, configuration templates, benchmark data, and client-specific plugin configurations.

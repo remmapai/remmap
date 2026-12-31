@@ -60,6 +60,15 @@ def scan_schema(target: str | Path) -> ScanResult:
                     files.append(p)
 
     for path in files:
+        if path.suffix.lower() == ".json":
+            import json as _json
+            from remmap.scanners.common import safe_read_text as _read
+            from remmap.scanners.mcp_schema_refs import is_tools_list_json, scan_schema_refs_json
+            text = _read(path) or ""
+            if is_tools_list_json(text):
+                result.files_scanned += 1
+                result.findings.extend(scan_schema_refs_json(_json.loads(text), rel_target(path, root), text))
+                continue
         try:
             tr = _sch_engine.audit_file(path)
         except Exception as exc:

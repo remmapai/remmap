@@ -1219,5 +1219,7 @@ def scan_mcp(target: str | Path) -> ScanResult:
     append_agent_safeguards(result, root)
     from remmap.scanners.mcp_migration_supply import append_mcp_migration_and_supply
     append_mcp_migration_and_supply(result, root)
+    from remmap.scanners.mcp_schema_refs import append_mcp_schema_refs
+    append_mcp_schema_refs(result, root)
     result.findings = deduplicate_findings(result.findings)
     return result

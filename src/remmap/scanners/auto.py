@@ -250,6 +250,20 @@ def scan_auto(target: str | Path, *, allowed_scanners: set[str] | None = None) -
         append_mcp_migration_and_supply(combined, root)
         if len(combined.findings) > before and 'mcp' not in combined.scanners_run:
             combined.scanners_run.append('mcp')
+    if 'mcp' not in needed and (allowed_scanners is None or 'mcp' in allowed_scanners):
+        from remmap.scanners.mcp_schema_refs import append_mcp_schema_refs
+        before = len(combined.findings)
+        append_mcp_schema_refs(combined, root)
+        if len(combined.findings) > before and 'mcp' not in combined.scanners_run:
+            combined.scanners_run.append('mcp')
+    if allowed_scanners is None or 'plugins' in allowed_scanners:
+        from remmap.scanners.plugin_manifest import scan_plugins
+        plugin_res = scan_plugins(root)
+        if plugin_res.files_scanned:
+            combined.scanners_run.append('plugins')
+            combined.files_scanned += plugin_res.files_scanned
+            combined.findings.extend(plugin_res.findings)
+            combined.errors.extend(plugin_res.errors)
     from remmap.scanners.agent_runtime_checks import append_agent_runtime_checks
     for runtime_module in ("a2a", "gateway"):
         if runtime_module not in needed and (allowed_scanners is None or runtime_module in allowed_scanners):

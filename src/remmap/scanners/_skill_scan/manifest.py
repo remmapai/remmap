@@ -472,6 +472,20 @@ def _reference_is_external_or_output(lines: list[str], line_no: int, rel: str, s
     ):
         return True
 
+    # Output or state files that the skill, its hooks, or the agent append to or
+    # create while running, for example a log the plugin hooks append to.
+    if not _explicit_skill_link(line, rel) and re.search(
+        r"\b(?:append|appends|appended|appending|record|records|recorded|logs|logged)\b"
+        r"[^.\n]{0,80}?\b(?:to|in|into)\s+(?:the\s+)?(?:file\s+)?" + quoted,
+        line, re.I,
+    ):
+        return True
+    if not _explicit_skill_link(line, rel) and re.search(
+        quoted + r"\s+(?:state|log|output|scratch|scratchpad|journal|history)\s+file\b",
+        line, re.I,
+    ) and re.search(r"\b(?:creat|writ|generat|append|maintain|updat)\w*\b", line, re.I):
+        return True
+
     # A monorepo skill may describe paths relative to one named workspace package.
     if "/" in rel and not rel.startswith("../"):
         repo = bases[-1]
