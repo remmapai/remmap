@@ -322,6 +322,39 @@ def _inline_document_reference(line: str, m: re.Match[str]) -> bool:
     return True
 
 
+def _display_image_reference(line: str, m: re.Match[str]) -> bool:
+    """An image embedded for display in Markdown or HTML is not executable content."""
+    if re.search(r"\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|bash|sh|zsh|eval|exec|source)\b|\|", line, re.I):
+        return False
+    url = re.match(r"""[^\s<>\x60"'()\[\]]+""", line[m.end():])
+    if not url:
+        return False
+    target = url.group(0)
+    if not re.search(r"\.(?:png|jpe?g|gif|webp|avif|ico|svg)$", target, re.I):
+        return False
+    end = m.end() + len(target)
+    prefix = line[:m.start()]
+    if re.search(r"!\[[^\]\n]*\]\(\s*$", prefix) and re.match(r"""\s*(?:(?:"[^"]*"|'[^']*')\s*)?\)""", line[end:]):
+        return True
+    for tag in re.finditer(r"""<img\b(?:[^>"']|"[^"]*"|'[^']*')*>""", line, re.I):
+        if not (tag.start() <= m.start() < tag.end()):
+            continue
+        attrs = re.finditer(
+            r"""([^\s=<>/"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?""",
+            tag.group(0)[4:],
+        )
+        for attr in attrs:
+            if attr.group(1).lower() != "src":
+                continue
+            for group in (2, 3):
+                if attr.group(group) is not None:
+                    start = tag.start() + 4 + attr.start(group)
+                    stop = tag.start() + 4 + attr.end(group)
+                    if start == m.start() and stop == end:
+                        return True
+    return False
+
+
 def _scan_text_lines(text: str, path: str, findings: list[Finding]) -> None:
     lines = text.splitlines()
 
@@ -371,6 +404,11 @@ def _scan_text_lines(text: str, path: str, findings: list[Finding]) -> None:
         command_line = command_lines.get(lno, "")
         for m in NPX_YES_RE.finditer(command_line):
             pkg = m.group(1)
+            if (
+                path.lower().endswith((".md", ".mdx", ".mdc", ".markdown"))
+                and _descriptive_install(command_line, m.start())
+            ):
+                continue
             # Local paths (npx -y ./src/server) are not registry downloads.
             if pkg.startswith(("./", "../", "/")):
                 continue
@@ -387,6 +425,11 @@ def _scan_text_lines(text: str, path: str, findings: list[Finding]) -> None:
                 findings.append(make_finding("SKL006", f"Unpinned 'npx -y {pkg}' executes floating package version.", path, line=lno))
         for m in UVX_RE.finditer(command_line):
             pkg = m.group(1)
+            if (
+                path.lower().endswith((".md", ".mdx", ".mdc", ".markdown"))
+                and _descriptive_install(command_line, m.start())
+            ):
+                continue
             # Prose such as "through uvx rather than" or "uvx or pip" is not a command.
             if pkg.lower() in _PROSE_WORDS:
                 continue
@@ -424,7 +467,10 @@ def _scan_text_lines(text: str, path: str, findings: list[Finding]) -> None:
             not _SCHEMA_DECL_RE.search(command_line[max(0, raw_match.start() - 100):raw_match.start()])
             and not (
                 path.lower().endswith((".md", ".mdx", ".mdc", ".markdown"))
-                and _inline_document_reference(command_line, raw_match)
+                and (
+                    _inline_document_reference(command_line, raw_match)
+                    or _display_image_reference(command_line, raw_match)
+                )
             )
             for raw_match in RAW_GITHUB_BRANCH_RE.finditer(command_line)
         ):

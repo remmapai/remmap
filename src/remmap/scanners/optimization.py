@@ -377,6 +377,41 @@ def _has_scoping_config(obj: Any) -> bool:
     return False
 
 
+def _opt003_context(rel: str) -> str:
+    """Return the independent configuration context used by cross-file OPT003 checks."""
+    from pathlib import PurePosixPath
+    import re
+
+    p = PurePosixPath(rel.replace("\\", "/"))
+    parts = p.parts
+    for i, part in enumerate(parts[:-1]):
+        low = part.lower()
+        if low in ("benchmarks", "benchmark"):
+            # Benchmark data records schemas and configurations; it is not an active agent setup.
+            return "recorded:" + p.as_posix()
+        if low in (
+            "example", "examples", "example_projects", "example-projects",
+            "sample", "samples", "sample_projects", "sample-projects",
+        ):
+            end = i + 2 if i + 2 < len(parts) else i + 1
+            return "example:" + "/".join(parts[:end]).lower()
+    if re.search(r"[._-](?:example|sample|template)\.json$", p.name, re.I):
+        return "template:" + p.as_posix()
+    return ""
+
+
+def _opt003_groups(
+    locations: dict[str, list[tuple[str, int]]],
+) -> list[tuple[str, list[tuple[str, int]]]]:
+    result: list[tuple[str, list[tuple[str, int]]]] = []
+    for name, locs in sorted(locations.items()):
+        groups: dict[str, list[tuple[str, int]]] = {}
+        for loc in locs:
+            groups.setdefault(_opt003_context(loc[0]), []).append(loc)
+        result.extend((name, group) for group in groups.values())
+    return result
+
+
 def _scan_json_file(
     fpath: Path,
     rel: str,
@@ -2232,13 +2267,17 @@ def scan_optimization(target_path: str | Path) -> ScanResult:
             instruction_texts[rel] = text
             findings.extend(_scan_instruction_file(fpath, rel, text, paragraph_index))
 
-    for sname, locs in sorted(mcp_server_locations.items()):
+    for sname, locs in _opt003_groups(mcp_server_locations):
         distinct_files = sorted({loc[0] for loc in locs})
         if len(distinct_files) > 1:
-            from remmap.scanners.distribution_bundles import distribution, alternative_distributions
-            bundles = {f: distribution(resolved, f) for f in distinct_files}
+            from remmap.scanners.distribution_bundles import distribution, alternative_distributions, plugin_server_config_client
+            bundles = {f: plugin_server_config_client(resolved, f) or distribution(resolved, f) for f in distinct_files}
+            plugin_configs = {f: plugin_server_config_client(resolved, f, include_shared=True) for f in distinct_files}
 
             def separate_bundles(a: str, b: str) -> bool:
+                pa, pb = plugin_configs[a], plugin_configs[b]
+                if pa is not None and pb is not None and pa[1] == pb[1]:
+                    return pa[0] != pb[0] and "shared" not in (pa[0], pb[0])
                 da, db = bundles[a], bundles[b]
                 # A portable plugin bundle and a repository-level active config are
                 # separate distributions, but two active workspace configs still overlap.
@@ -2270,7 +2309,7 @@ def scan_optimization(target_path: str | Path) -> ScanResult:
                     )
                 )
 
-    for tname, locs in sorted(mcp_tool_locations.items()):
+    for tname, locs in _opt003_groups(mcp_tool_locations):
         distinct_files = sorted({loc[0] for loc in locs})
         if len(distinct_files) > 1:
             for loc_file, loc_line in locs[1:]:

@@ -3,6 +3,11 @@
 ## [Unreleased]
 
 ### Fixed
+- **Duplicate MCP configurations (OPT003)**: separates independent example projects, configuration templates, benchmark data, and client-specific plugin configurations.
+- **Skill installation commands (SKL011)**: ignores Markdown instructions that prohibit npx or uvx commands and images embedded only for display.
+- **Skill script execution (SKL034)**: distinguishes explicitly typed argument-list callbacks from child_process shell execution.
+- **Skill capability locations (SKL035)**: reports capability evidence using paths relative to the skill.
+
 - **Initialization integrations**: combining `remmap init --integrations` with individual integration flags now installs all requested integrations.
 - **MCP environment transmission (MCP044)**: analyzes comma-separated JavaScript declarations separately and distinguishes boolean environment checks from transmitted data.
 - **Skill reference checks (SKL036)**: recognizes continued output instructions, declared workspace aliases, consumer-project files, compiled package entry points, naming examples, and lists loaded from other repositories.

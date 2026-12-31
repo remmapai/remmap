@@ -470,6 +470,54 @@ def _js_without_regex_exec(line: str, names: set[str]) -> str:
     )
 
 
+def _js_uses_only_argv_child_process(source: str) -> bool:
+    """True when every child_process reference is a named import of non-shell APIs."""
+    refs = {m.start() for m in re.finditer(r"child_process", source)}
+    if not refs:
+        return False
+    covered: set[int] = set()
+    for m in re.finditer(
+        r"""\bimport\s*\{([^}]*)\}\s*from\s*['"]((?:node:)?child_process)['"]""",
+        source,
+    ):
+        if re.search(r"\b(?:exec|execSync)\b", m.group(1)):
+            return False
+        covered.add(m.start(2) + m.group(2).index("child_process"))
+    if refs != covered:
+        return False
+    # Other imports or dynamic module access could provide a shell execution API.
+    for m in re.finditer(r"""\b(?:import\s+(?!meta\b)(?:[^;\n]*)|export\s*(?:\{|\*|[^;\n]*\bfrom\b)[^;\n]*)""", source):
+        if re.search(r"\b(?:exec|execSync)\b", m.group(0)):
+            return False
+    for m in re.finditer(r"""\b(?:import|export)\s*(?:type\s*)?\{[^}]*\b(?:exec|execSync)\b[^}]*\}""", source):
+        return False
+    if re.search(r"\b(?:require|createRequire|getBuiltinModule|process\s*\.\s*binding|process\s*\.\s*_linkedBinding)\b|\bimport\s*\(", source):
+        return False
+    # The observed callback is an injected, explicitly typed argument-list runner.
+    return bool(re.search(r"[(,]\s*exec\s*:\s*\(?\s*[A-Za-z_$]", source))
+
+
+def _js_custom_argv_calls(lines: list[str], idx: int, line: str) -> bool:
+    calls = list(re.finditer(r"\b(?:exec|execSync)\s*\(", line))
+    if not calls:
+        return False
+    tail_lines = lines[idx:idx + 8]
+    for n, call in enumerate(calls):
+        if call.start() > 0 and line[call.start() - 1] in ".?$":
+            return False
+        text = line[call.start():]
+        if n + 1 < len(calls):
+            text = line[call.start():calls[n + 1].start()]
+        else:
+            text += "\n" + "\n".join(tail_lines)
+        if not re.match(
+            r"""exec\s*\(\s*(?:'[^'\\\n]*'|"[^"\\\n]*"|[A-Za-z_$][\w$]*)\s*,\s*\[""",
+            text,
+        ):
+            return False
+    return True
+
+
 def analyze_js_script(source: str, path: str) -> tuple[list[Finding], list[CapabilityHit]]:
     """Comment-stripped token-aware security & capability analyzer for JS/TS scripts."""
     cleaned = _strip_js_comments_preserve_lines(source)
@@ -480,6 +528,7 @@ def analyze_js_script(source: str, path: str) -> tuple[list[Finding], list[Capab
 
     tainted_vars: set[str] = set()
     decoded_vars: set[str] = set()
+    argv_only = _js_uses_only_argv_child_process(cleaned)
     has_child_process = bool(re.search(r"""(?:require\s*\(\s*['"](?:node:)?child_process['"]\s*\)|from\s+['"](?:node:)?child_process['"])""", cleaned))
 
     def emit(rule_id: str, msg: str, line: int, resource: str | None = None) -> None:
@@ -536,7 +585,8 @@ def analyze_js_script(source: str, path: str) -> tuple[list[Finding], list[Capab
 
         # 2. child_process exec / execSync / spawn with shell: true
         if has_child_process or "child_process" in stripped:
-            if re.search(r"\b(?:exec|execSync)\s*\(", process_line):
+            custom_argv = argv_only and _js_custom_argv_calls(lines, idx, process_line)
+            if re.search(r"\b(?:exec|execSync)\s*\(", process_line) and not custom_argv:
                 emit(
                     "SKL034",
                     "Shell command execution via child_process exec/execSync detected.",

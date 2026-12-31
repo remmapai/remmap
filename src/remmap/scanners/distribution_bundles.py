@@ -57,3 +57,55 @@ def alternative_distributions(a: tuple[str, str] | None, b: tuple[str, str] | No
         and any(x.endswith("gemini-extension.json") for x in bundles)
         and any(x == ".gemini-plugin" or x.endswith("/.gemini-plugin") for x in bundles)
     )
+
+
+_PLUGIN_MANIFEST_CLIENTS = {
+    ".claude-plugin": "claude",
+    ".codex-plugin": "codex",
+    ".cursor-plugin": "cursor",
+}
+
+
+def plugin_server_config_client(root: Path, rel: str, *, include_shared: bool = False) -> tuple[str, str] | None:
+    """Identify an MCP config selected by only one client of a multi-client plugin."""
+    import json
+    import posixpath
+
+    parts = Path(rel).as_posix().split("/")
+    file_path = posixpath.normpath("/".join(parts))
+    for depth in range(len(parts) - 1, -1, -1):
+        base_rel = "/".join(parts[:depth])
+        base = root / base_rel
+        manifests: dict[str, dict] = {}
+        for dirname, client in _PLUGIN_MANIFEST_CLIENTS.items():
+            manifest = base / dirname / "plugin.json"
+            try:
+                if not manifest.is_file() or manifest.is_symlink():
+                    continue
+                if not manifest.resolve().is_relative_to(root.resolve()):
+                    continue
+                if manifest.stat().st_size > 1_000_000:
+                    continue
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(data, dict):
+                manifests[client] = data
+        if len(manifests) < 2:
+            continue
+        clients = set()
+        for client, data in manifests.items():
+            config = data.get("mcpServers")
+            if config is None and client == "claude":
+                config = "./.mcp.json"
+            configs = config if isinstance(config, list) else [config]
+            for item in configs:
+                if isinstance(item, str) and item:
+                    selected = posixpath.normpath(posixpath.join(base_rel, item))
+                    if selected == file_path:
+                        clients.add(client)
+        if len(clients) == 1:
+            return next(iter(clients)), base_rel or "."
+        if clients:
+            return ("shared", base_rel or ".") if include_shared else None
+    return None

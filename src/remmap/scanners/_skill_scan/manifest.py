@@ -221,10 +221,16 @@ def synthesize_capability_manifest(
                         uri=skill_md_path,
                     )
             ev = by_cap[cap][0]
+            evidence_path = str(ev["path"])
+            if Path(evidence_path).is_absolute():
+                try:
+                    evidence_path = Path(evidence_path).relative_to(Path(skill_md_path).parent).as_posix()
+                except ValueError:
+                    evidence_path = Path(evidence_path).name
             findings.append(
                 make_finding(
                     "SKL035",
-                    f"Undeclared high-risk capability '{cap}' detected in {ev['path']}:{ev['line']} (not declared in SKILL.md).",
+                    f"Undeclared high-risk capability '{cap}' detected in {evidence_path}:{ev['line']} (not declared in SKILL.md).",
                     skill_md_path,
                     line=1,
                     resource=cap,
