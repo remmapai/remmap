@@ -248,7 +248,7 @@ Drop one workflow step into any repository:
 
 ```yaml
 - name: RemMap Security Scan
-  uses: remmapai/remmap@v1
+  uses: remmapai/remmap@cf1e850387fc54ed156464b86fffa5682ad187f8 # v0.28.4
   with:
     target: "."
     subcommand: "scan"
@@ -276,7 +276,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: RemMap Security & Optimization Scan
-        uses: remmapai/remmap@v1
+        uses: remmapai/remmap@cf1e850387fc54ed156464b86fffa5682ad187f8 # v0.28.4
         with:
           target: "."
           subcommand: "scan"

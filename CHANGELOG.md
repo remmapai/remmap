@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Fixed
+- **GitHub Action documentation**: README workflow examples pin the v0.28.4 release commit, which supports the `pr-comment` input.
 - **Standalone binary builds**: Apple silicon macOS binaries are built once on the macos-26 runner, avoiding delays from the unavailable macos-15 runner.
 - **Duplicate MCP configurations (OPT003)**: separates independent example projects, configuration templates, benchmark data, and client-specific plugin configurations.
 - **Skill installation commands (SKL011)**: ignores Markdown instructions that prohibit npx or uvx commands and images embedded only for display.
