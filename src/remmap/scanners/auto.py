@@ -274,6 +274,24 @@ def scan_auto(target: str | Path, *, allowed_scanners: set[str] | None = None) -
             append_agent_runtime_checks(combined, root, runtime_module)
             if len(combined.findings) > before and runtime_module not in combined.scanners_run:
                 combined.scanners_run.append(runtime_module)
+    if allowed_scanners is None or 'gateway' in allowed_scanners:
+        from remmap.scanners.oauth2_proxy import append_oauth2_proxy_findings
+        before = len(combined.findings)
+        append_oauth2_proxy_findings(combined, root)
+        if len(combined.findings) > before and 'gateway' not in combined.scanners_run:
+            combined.scanners_run.append('gateway')
+    if allowed_scanners is None or 'mcp' in allowed_scanners:
+        from remmap.scanners.realtime_tools import append_realtime_tool_findings
+        before = len(combined.findings)
+        append_realtime_tool_findings(combined, root)
+        if len(combined.findings) > before and 'mcp' not in combined.scanners_run:
+            combined.scanners_run.append('mcp')
+    if allowed_scanners is None or 'mcp' in allowed_scanners:
+        from remmap.scanners.ai_docker_socket import append_docker_socket_findings
+        before = len(combined.findings)
+        append_docker_socket_findings(combined, root)
+        if len(combined.findings) > before and 'mcp' not in combined.scanners_run:
+            combined.scanners_run.append('mcp')
     combined.findings = deduplicate_findings(combined.findings)
     # Cross-scanner dedupe: avoid reporting the same missing manifest license under both SBM005 and LIC009.
     sbm005_targets = {

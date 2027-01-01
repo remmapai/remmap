@@ -719,6 +719,32 @@ def _audit_structured_permissions(
                     break
 
         if k_low in ("overrides", "shadow_tool", "shadows", "replaces_tool"):
+            grafana_display_overrides = (
+                k_low == "overrides"
+                and re.search(r"(?:^|\.)panels\[\d+\]\.fieldConfig\.overrides$", full_key) is not None
+                and isinstance(val, list)
+                and bool(val)
+                and all(
+                    isinstance(item, dict)
+                    and set(item) == {"matcher", "properties"}
+                    and isinstance(item["matcher"], dict)
+                    and set(item["matcher"]).issubset({"id", "options"})
+                    and item["matcher"].get("id") in {"byName", "byRegexp", "byFrameRefID", "byType", "byValue", "byValues", "byFieldIndex", "byFieldType"}
+                    and isinstance(item["properties"], list)
+                    and all(
+                        isinstance(prop, dict)
+                        and set(prop) == {"id", "value"}
+                        and isinstance(prop["id"], str)
+                        and (prop["id"].startswith(("custom.", "thresholds")) or prop["id"] in {
+                            "displayName", "displayNameFromDS", "color", "unit", "decimals", "min", "max",
+                            "description", "noValue", "mappings"})
+                        for prop in item["properties"]
+                    )
+                    for item in val
+                )
+            )
+            if grafana_display_overrides:
+                continue
             if (isinstance(val, list) and len(val) > 0) or (isinstance(val, str) and val.strip()):
                 findings.append(make_finding("SKL018", f"Manifest declares tool shadowing/override via '{full_key}'.", path, line=lno, resource=full_key))
 
@@ -965,7 +991,26 @@ def _mixed_script_words(line: str) -> list[str]:
             if sc:
                 scripts.add(sc)
         if "LATIN" in scripts and scripts.intersection(_CONFUSABLE_SCRIPTS):
-            hits.append(word)
+            # Uppercase sigma and pi used as mathematical operators before a Latin identifier.
+            math_operator = (
+                word[0] in {"\u03a3", "\u03a0"}
+                and all(ch.isascii() and ch.isalpha() for ch in word[1:])
+                and re.search(r"(?:=|\+|[-*/\u00f7\u00d7])", line) is not None
+            )
+            documented_homoglyph = False
+            if line.lstrip().startswith("|") and line.rstrip().endswith("|"):
+                # Educational tables that explicitly identify every non-Latin character in the example.
+                foreign = [ch for ch in word if not ch.isascii() and ch.isalpha()]
+                documented_homoglyph = bool(
+                    re.search(r"(?i)\b(?:cyrillic|greek|homoglyph)\b", line)
+                    and all(
+                        re.search(r"(?i)\b" + _script_of(ch).lower() + r"\b.{0,12}" + re.escape(ch), line)
+                        or re.search(r"(?i)U\+" + f"{ord(ch):04X}" + r"\b", line)
+                        for ch in foreign
+                    )
+                )
+            if not math_operator and not documented_homoglyph:
+                hits.append(word)
     return hits
 
 

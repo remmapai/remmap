@@ -967,6 +967,17 @@ def _is_placeholder_secret_value(value: str) -> bool:
     token = raw[7:].strip() if raw.lower().startswith("bearer ") else raw
     if token.startswith("$") or (token.startswith("${") and token.endswith("}")):
         return True
+    # Authorization schemes followed entirely by variable or template references.
+    ref = r"(?:\$\{[A-Za-z_][A-Za-z0-9_]*\}|\{\{\s*[A-Za-z_][A-Za-z0-9_.]*\s*\}\})"
+    reference_body = re.sub(r"^(?:Bearer|Basic|Token|ApiKey)\s+", "", raw, flags=re.IGNORECASE)
+    if re.fullmatch(ref, reference_body):
+        return True
+    # Paired access-key fields, e.g. accessKey=${ACCESS};secretKey=${SECRET}.
+    parts = reference_body.split(";")
+    if len(parts) > 1 and all(
+        re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*=" + ref, part.strip()) for part in parts
+    ):
+        return True
     if re.match(r"^(?:YOUR_|REPLACE_|<|changeme|example|placeholder|dummy|todo|xxx+)", token, re.IGNORECASE):
         return True
     if re.search(r"YOUR_[A-Z0-9_]+_HERE", token, re.IGNORECASE):
@@ -1221,5 +1232,9 @@ def scan_mcp(target: str | Path) -> ScanResult:
     append_mcp_migration_and_supply(result, root)
     from remmap.scanners.mcp_schema_refs import append_mcp_schema_refs
     append_mcp_schema_refs(result, root)
+    from remmap.scanners.realtime_tools import append_realtime_tool_findings
+    append_realtime_tool_findings(result, root)
+    from remmap.scanners.ai_docker_socket import append_docker_socket_findings
+    append_docker_socket_findings(result, root)
     result.findings = deduplicate_findings(result.findings)
     return result

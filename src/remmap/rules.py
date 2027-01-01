@@ -2112,6 +2112,28 @@ def list_rules(scanner: str | None = None) -> list[RuleMetadata]:
 from remmap.rules_v022 import V022_RULES, enrich_compliance_metadata  # noqa: E402
 
 RULES.update(V022_RULES)
+RULES["GWY008"] = RuleMetadata(
+    rule_id="GWY008",
+    scanner="gateway",
+    title="Vulnerable OAuth2 Proxy Protects an AI Service",
+    description="A deployment places OAuth2 Proxy 7.5.1 through 7.15.4 in front of an MCP server, LLM gateway, or model service. CVE-2026-162896 allows authentication bypass when path-based authentication exemptions are configured and the downstream service interprets request paths differently.",
+    severity=Severity.HIGH,
+    remediation="Upgrade OAuth2 Proxy to 7.15.5 or later. Until upgraded, remove skip-auth-route and skip-auth-regex exemptions and require authentication.",
+    cwe=("CWE-180", "CWE-287"),
+    owasp_agentic=("ASI03",),
+    owasp_mcp=("MCP07",),
+)
+RULES["MCP047"] = RuleMetadata(
+    rule_id="MCP047",
+    scanner="mcp",
+    title="AI Workload Mounts the Host Docker Socket",
+    description="An MCP server, agent runtime, or code-execution sandbox mounts the host Docker socket through Docker Compose, container launch arguments, or a Kubernetes hostPath. Access to the Docker daemon allows control of the host.",
+    severity=Severity.HIGH,
+    remediation="Remove the Docker socket mount. If limited Docker API access is required, use a Docker socket proxy restricted to the necessary API operations; for builds, use rootless or remote builders.",
+    cwe=("CWE-250", "CWE-668"),
+    owasp_agentic=("ASI02", "ASI05"),
+    owasp_mcp=("MCP02",),
+)
 enrich_compliance_metadata(RULES)
 # ---------------------------------------------------------------------------
 # First-Class AI Optimization Pillar Rules (OPT001 - OPT019)

@@ -3,11 +3,17 @@
 ## [Unreleased]
 
 ### Added
+- **Docker socket mounts in AI workloads (MCP047)**: flags MCP servers, agent runtimes, and code-execution sandboxes that mount the host Docker socket through Docker Compose, container launch arguments, or Kubernetes hostPath.
+- **OAuth2 Proxy before AI services (GWY008)**: flags OAuth2 Proxy 7.5.1 through 7.15.4 affected by CVE-2026-162896 when it protects an MCP server, LLM gateway, or model service in Docker Compose, Kubernetes, Helm, or Dockerfiles.
+- **Realtime tool definitions (MCP006)**: checks realtime session tools and Gemini function declarations in JSON, YAML, and Python for prompt injection and tool poisoning.
 - **MCP tool schema reference rule (MCP045)**: flags non-local $ref values (http(s) URLs, file URLs, absolute paths, and parent-directory traversal) in MCP tool inputSchema and outputSchema. remmap scan detects tools/list JSON, and schema-audit no longer treats JSON-RPC tool lists as JSON-LD.
 - **MCP client schema resolver rule (MCP046)**: flags MCP client code that resolves tool schema references with jsonref, jsonschema RefResolver, a referencing Registry retrieve callback, or json-schema-ref-parser without restricting remote and file resolution.
 - **Plugin bundle scanner (PLG001-PLG003)**: reviews Cursor, Claude Code, Codex, and Antigravity plugin bundles as one trust unit, flagging risky hook commands, unpinned or plaintext plugin MCP servers, and components that escape the bundle or conflict with bundled skills. The scanner belongs to the ai-security module.
 
 ### Fixed
+- **MCP credential references (MCP001)**: recognizes authorization headers and paired fields that contain only environment-variable or template references.
+- **Grafana dashboard overrides (SKL018)**: ignores display-only field configuration overrides while retaining tool override findings.
+- **Mixed-script text (SKL026)**: ignores uppercase mathematical sigma and pi operators and explicitly annotated homoglyph examples in tables.
 - **JavaScript execution checks (SKL034)**: recognizes browser evaluation wrappers, help text, and regular-expression matching in minified declarations while retaining direct evaluation and shell execution findings.
 - **Transport security guidance (SKL012)**: recognizes wrapped Markdown warnings against disabling TLS verification and distinguishes provider-defined cloud metadata endpoints from external HTTP endpoints.
 - **MCP subprocess diagnostics (MCP036)**: respects JavaScript variable scopes, recognizes live-test assertions, and excludes private helper results that callers only assert or redact.

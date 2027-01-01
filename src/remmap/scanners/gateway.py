@@ -197,5 +197,7 @@ def scan_gateway(target: str | Path) -> ScanResult:
         result.findings.extend(audit_gateway_text(text, rel_target(path, root)))
     from remmap.scanners.agent_runtime_checks import append_agent_runtime_checks
     append_agent_runtime_checks(result, root, "gateway")
+    from remmap.scanners.oauth2_proxy import append_oauth2_proxy_findings
+    append_oauth2_proxy_findings(result, root)
     result.findings = deduplicate_findings(result.findings)
     return result
