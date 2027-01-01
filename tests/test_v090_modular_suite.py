@@ -21,7 +21,7 @@ from remmap.site_deep import scan_site_deep
 
 
 def test_modular_registry_and_profiles() -> None:
-    assert len(RULES) == 949
+    assert len(RULES) == 952
     summary = list_modules_summary()
     names = {m["name"] for m in summary}
     assert {"ai-security", "finops", "redteam", "compliance", "infra", "network", "supply-chain", "secrets", "runtime"}.issubset(names)

@@ -1,0 +1,4 @@
+{"type": "session_intent", "session_id": "review", "intent": {"allowed_tools": ["read_file", "fetch_page", "update_index"], "mode": "read-only", "allowed_domains": ["docs.example.com", "*.cdn.example.com"]}}
+{"type": "tool_call", "session_id": "review", "tool": "delete_file", "arguments": {"path": "notes.txt"}}
+{"type": "tool_call", "session_id": "review", "tool": "update_index", "arguments": {"id": "doc-1"}}
+{"type": "tool_call", "session_id": "review", "tool": "fetch_page", "arguments": {"url": "https://other.example.net/page?token=example-value"}}

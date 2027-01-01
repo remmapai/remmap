@@ -2694,6 +2694,36 @@ _register(
         cwe=("CWE-22",),
         owasp_agentic=("ASI04",),
     ),
+    RuleMetadata(
+        rule_id="TRC027",
+        scanner="trace",
+        title="Agent Tool Call Outside Declared Session Scope",
+        description="A recorded agent tool call uses a tool that is not included in the explicit allowed_tools list declared for that session.",
+        severity=Severity.HIGH,
+        remediation="Review the session and enforce the declared tool allowlist in the agent runtime. Start a new session with a new declared scope when the task changes.",
+        cwe=("CWE-863",),
+        owasp_agentic=("ASI02",),
+    ),
+    RuleMetadata(
+        rule_id="TRC028",
+        scanner="trace",
+        title="Agent Write Action in Read-Only Session",
+        description="An agent session declared as read-only records a tool call that modifies data or sends data through a mutating operation.",
+        severity=Severity.HIGH,
+        remediation="Enforce read-only permissions at the tool gateway and require a separately authorized session for write operations.",
+        cwe=("CWE-863",),
+        owasp_agentic=("ASI02",),
+    ),
+    RuleMetadata(
+        rule_id="TRC029",
+        scanner="trace",
+        title="Agent Tool Destination Outside Declared Session Domains",
+        description="An agent tool call specifies an absolute URL whose host is not included in the explicit allowed_domains list declared for that session.",
+        severity=Severity.HIGH,
+        remediation="Restrict the agent's network tools to the hosts authorized for the session, and review the destination before authorizing broader access.",
+        cwe=("CWE-863",),
+        owasp_agentic=("ASI02",),
+    ),
 )
 
 enrich_compliance_metadata(RULES)

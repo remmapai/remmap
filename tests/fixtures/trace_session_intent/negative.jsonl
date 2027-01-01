@@ -1,0 +1,6 @@
+{"type": "session_intent", "session_id": "review", "intent": {"allowed_tools": ["read_file", "fetch_page", "update_index"], "mode": "read-only", "allowed_domains": ["docs.example.com", "*.cdn.example.com"]}}
+{"type": "tool_call", "session_id": "review", "tool": "read_file", "arguments": {"path": "notes.txt", "content": "See https://other.example.net/reference"}}
+{"type": "tool_call", "session_id": "review", "tool": "fetch_page", "arguments": {"url": "https://docs.example.com/guide"}}
+{"type": "tool_call", "session_id": "review", "tool": "fetch_page", "arguments": {"url": "https://images.cdn.example.com/logo.png"}}
+{"type": "tool_call", "session_id": "review", "tool": "delete_file", "arguments": {"path": "notes.txt"}, "status": "blocked"}
+{"type": "tool_call", "session_id": "unrestricted", "tool": "delete_file", "arguments": {"path": "notes.txt"}}
