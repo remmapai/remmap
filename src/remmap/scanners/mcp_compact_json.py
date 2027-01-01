@@ -7,6 +7,7 @@ import re
 from remmap.models import Finding
 from remmap.rules import make_finding
 from remmap.scanners.mcp_migration_supply import JS, end_of, lex_js, line
+from remmap.scanners.scan_cache import parse_python, walk_python
 
 _CONTEXT = re.compile(r"@modelcontextprotocol/|\bfastmcp\b|\bmcp\.server\b|\bfrom\s+mcp\b|\bimport\s+mcp\b|\bmcp\.types\b|\bmcpserver\b", re.I)
 
@@ -97,10 +98,10 @@ def _js(rel: str, text: str) -> list[Finding]:
 
 
 def _py(rel: str, text: str) -> list[Finding]:
-    tree = ast.parse(text)
+    tree = parse_python(text)
     json_names = {"json.dumps"}
     text_names = {"TextContent"}
-    for n in ast.walk(tree):
+    for n in walk_python(tree):
         if isinstance(n, ast.Import):
             for a in n.names:
                 if a.name == "json":
@@ -131,7 +132,7 @@ def _py(rel: str, text: str) -> list[Finding]:
         )
 
     out: list[Finding] = []
-    scopes = [tree] + [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    scopes = [tree] + [n for n in walk_python(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     for scope in scopes:
         nodes: list[ast.AST] = []
 

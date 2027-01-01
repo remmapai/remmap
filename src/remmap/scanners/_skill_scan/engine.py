@@ -20,6 +20,7 @@ from .rules import Finding, make_finding
 from .scanners import scan_skill_markdown, scan_structured_file
 from .script_analyzer import analyze_js_script, analyze_shell_script
 from .suppress import apply_baseline, apply_suppressions
+from remmap.scanners.scan_cache import cached_utf8_text
 
 MAX_ARCHIVE_FILES = 250
 MAX_ARCHIVE_ENTRY_BYTES = 2 * 1024 * 1024
@@ -180,7 +181,9 @@ def collect_files(paths: list[str]) -> list[Path]:
             _add(p)
         elif p.is_dir():
             skill_dirs = _find_skill_dirs(p)
-            skill_dir_resolved = {d.resolve() for d in skill_dirs}
+            skill_lookup: dict[Path, tuple[int, Path]] = {}
+            for index, directory in enumerate(skill_dirs):
+                skill_lookup.setdefault(directory.resolve(), (index, directory))
 
             for child in sorted(p.rglob("*")):
                 if any(part in _SKIP_DIRS for part in child.parts):
@@ -193,15 +196,13 @@ def collect_files(paths: list[str]) -> list[Path]:
                 # Also discover bundled scripts (.py/.sh/.js/.ts) inside any skill directory
                 if child.suffix.lower() in SCRIPT_EXTENSIONS:
                     c_res = child.resolve()
-                    for sd in skill_dirs:
-                        sd_res = sd.resolve()
-                        if sd_res in c_res.parents:
-                            is_proj = (sd / "pyproject.toml").exists() or (sd / "setup.py").exists()
-                            rel_parts = child.relative_to(sd).parts
-                            if is_proj and rel_parts and rel_parts[0] in ("src", "lib", "tests", "test"):
-                                break
+                    matches = [skill_lookup[parent] for parent in c_res.parents if parent in skill_lookup]
+                    if matches:
+                        _, sd = min(matches, key=lambda item: item[0])
+                        is_proj = (sd / "pyproject.toml").exists() or (sd / "setup.py").exists()
+                        rel_parts = child.relative_to(sd).parts
+                        if not (is_proj and rel_parts and rel_parts[0] in ("src", "lib", "tests", "test")):
                             _add(child)
-                            break
         else:
             raise FileNotFoundError(f"Unsupported path type: {raw}")
     return found
@@ -465,7 +466,9 @@ def scan_paths(
             continue
 
         try:
-            text = p.read_text(encoding="utf-8")
+            text = cached_utf8_text(p)
+            if text is None:
+                text = p.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
             f = make_finding("SKL000", f"Unable to read file as UTF-8: {exc}", p_str, line=1)
             all_findings.append(f)
@@ -486,6 +489,9 @@ def scan_paths(
 
     # Skill directory manifest diff & referenced file integrity (skip when filtering single files via --changed-since unless SKILL.md is in scope)
     skill_manifests: list[dict[str, Any]] = []
+    capability_index: dict[Path, list[int]] | None = None
+    capability_items: list = []
+    capability_files: dict[Path, int] = {}
     audited_skill_dirs: set[Path] = set()
     for raw in paths:
         rp = Path(raw)
@@ -507,10 +513,23 @@ def scan_paths(
                 continue
 
             # Gather capabilities from all scanned files belonging to this skill directory
+            if capability_index is None:
+                capability_index = {}
+                capability_items = list(caps_by_path.items())
+                capability_files = {}
+                for index, (f_res, f_caps) in enumerate(capability_items):
+                    if not f_caps:
+                        continue
+                    capability_files[f_res] = index
+                    for parent in f_res.parents:
+                        capability_index.setdefault(parent, []).append(index)
             dir_caps: list[CapabilityHit] = []
-            for f_res, f_caps in caps_by_path.items():
-                if f_res == skill_md_path.resolve() or sd_res in f_res.parents:
-                    dir_caps.extend(f_caps)
+            indexes = capability_index.get(sd_res, [])
+            own = capability_files.get(skill_md_path.resolve())
+            if own is not None:
+                indexes = sorted(set(indexes + [own]))
+            for index in indexes:
+                dir_caps.extend(capability_items[index][1])
 
             sm_manifest, sm_findings = synthesize_capability_manifest(
                 dir_caps,

@@ -263,6 +263,19 @@ def _is_pinned_pkg(token: str) -> bool:
     return False
 
 
+_PIP_VALUE_OPTIONS = frozenset({
+    "-r", "--requirement", "-c", "--constraint", "-e", "--editable", "-f", "--find-links",
+    "-i", "--index-url", "--extra-index-url", "--python", "--target", "-t", "--prefix",
+    "--root", "--python-version", "--platform", "--implementation", "--abi", "--trusted-host",
+    "--cache-dir", "--config-settings", "-C", "--only-binary", "--no-binary",
+    "--upgrade-strategy", "--progress-bar", "--log", "--proxy", "--retries", "--timeout",
+    "--exists-action", "--src", "--cert", "--client-cert", "--keyring-provider", "--report",
+    "--root-user-action", "--global-option", "--install-option", "--hash", "--override",
+    "--python-platform", "--torch-backend", "--prerelease", "--exclude-newer",
+    "--index-strategy", "--resolution", "--link-mode", "--reinstall-package", "--upgrade-package",
+})
+
+
 def _pip_command_arguments(line: str, m: re.Match[str]) -> str:
     args = m.group(1)
     prefix = line[:m.start()]
@@ -314,7 +327,9 @@ def _inline_document_reference(line: str, m: re.Match[str]) -> bool:
     if not url:
         return False
     target = url.group(0).rstrip(".,;:!?")
-    if not re.search(r"\.(?:md|mdx|rst)$", target, re.I):
+    if not re.search(r"\.(?:md|markdown|mdx|rst)$", target, re.I):
+        return False
+    if re.search(r"\b(?:download|execute|run|install)\b|[>]", line, re.I):
         return False
     # Retain downloads that are piped, redirected, or otherwise processed as code.
     if re.search(r"\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|bash|sh|zsh|eval|exec|source)\b|\|", line, re.I):
@@ -453,7 +468,7 @@ def _scan_text_lines(text: str, path: str, findings: list[Finding]) -> None:
                 if skip_next:
                     skip_next = False
                     continue
-                if tok in ("-r", "--requirement", "-c", "--constraint", "-e", "--editable", "-f", "--find-links", "-i", "--index-url", "--extra-index-url"):
+                if tok in _PIP_VALUE_OPTIONS or (tok == '-p' and re.search(r'\buv\s+$', command_line[:m.start()])):
                     skip_next = True
                     continue
                 if tok.startswith("-") or tok in (".", "./") or tok.endswith(".whl") or "/" in tok:

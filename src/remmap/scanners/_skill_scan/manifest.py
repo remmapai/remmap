@@ -299,7 +299,7 @@ def extract_referenced_files(skill_text: str) -> list[tuple[int, str]]:
                 target = m_var.group(1)
             if target.startswith("./"):
                 target = target[2:]
-            if _is_placeholder_reference(target) or target in {"URL", "URI", "LINK", "HREF"}:
+            if _is_placeholder_reference(target) or (target.lower() in {"url", "uri", "link", "href"}):
                 continue
             if not target or target in seen:
                 continue
@@ -837,6 +837,38 @@ def _reference_is_declared_nonbundled(lines: list[str], line_no: int, rel: str) 
     return False
 
 
+def _consumer_workspace_template(lines: list[str], line_no: int, rel: str, bases: list[Path]) -> Path | None:
+    """Resolve a consumer-workspace path to the template that setup installs."""
+    parts = Path(rel).parts
+    if len(parts) < 2 or not parts[0].startswith(".") or parts[0] in (".", "..") or ".." in parts:
+        return None
+    if not (1 <= line_no <= len(lines)):
+        return None
+    line = lines[line_no - 1]
+    if not re.search(r"\b(?:copy|create|initialize|initialise|install|scaffold|set\s*up|setup)\b", line, re.I):
+        return None
+    name = parts[0][1:]
+    workspace = parts[0] + "/"
+    document = "\n".join(lines)
+    if not re.search(
+        r"\b(?:create|initialize|initialise|install|scaffold|set\s*up)\b[^\n]{0,60}" + re.escape(workspace),
+        document, re.I,
+    ):
+        return None
+    suffix = Path(*parts[1:])
+    for base in bases[1:]:
+        for folder in (f".{name}-templates", f"{name}-templates"):
+            candidate = base / folder / suffix
+            try:
+                if candidate.is_file() and not candidate.is_symlink():
+                    resolved = candidate.resolve()
+                    if base.resolve() in resolved.parents:
+                        return resolved
+            except OSError:
+                continue
+    return None
+
+
 def check_referenced_file_integrity(skill_dir: Path, skill_md_path: Path, skill_text: str) -> list[Finding]:
     """Verify SKILL.md local references exist (SKL036) and flag unreferenced/hidden scripts (SKL037)."""
     findings: list[Finding] = []
@@ -863,6 +895,11 @@ def check_referenced_file_integrity(skill_dir: Path, skill_md_path: Path, skill_
             if declared_target is not None:
                 found = True
                 target = declared_target
+        if not found:
+            consumer_template = _consumer_workspace_template(text_lines, line_no, rel, bases)
+            if consumer_template is not None:
+                found = True
+                target = consumer_template
         if not found and _reference_is_optional(text_lines, line_no):
             found = True
         if not found and _reference_is_runtime_state(text_lines, line_no, rel):
@@ -945,20 +982,58 @@ def check_referenced_file_integrity(skill_dir: Path, skill_md_path: Path, skill_
                 continue
         pending_docs = [skill_text]
         visited_docs: set[Path] = set()
+        remaining_docs: dict[Path, set[str]] = {}
+        name_to_docs: dict[str, list[Path]] = {}
+        unusual_docs: set[Path] = set()
+        order = {doc: index for index, doc in enumerate(docs)}
+        simple_name = re.compile(r"[\w./-]+")
+        for doc in docs:
+            relative_doc = doc.relative_to(skill_dir)
+            if any(part.startswith(".") for part in relative_doc.parts):
+                continue
+            names = {relative_doc.as_posix(), doc.name}
+            remaining_docs[doc] = names
+            for name in names:
+                name_to_docs.setdefault(name, []).append(doc)
+                if not simple_name.fullmatch(name):
+                    unusual_docs.add(doc)
+
         while pending_docs:
             current_doc = pending_docs.pop()
-            for doc, content in docs.items():
+            found_docs: set[Path] = set()
+            indexed = True
+            tokens = set(simple_name.findall(current_doc))
+            operations = 0
+            for token in tokens:
+                if token in name_to_docs:
+                    found_docs.update(name_to_docs[token])
+                if "/" in token:
+                    pieces = token.split("/")
+                    operations += len(pieces) * len(pieces)
+                    if operations > 200000:
+                        indexed = False
+                        break
+                    for left in range(len(pieces)):
+                        value = pieces[left]
+                        # A path such as docs/guide.md also names guide.md.
+                        if value in name_to_docs:
+                            found_docs.update(name_to_docs[value])
+                        for right in range(left + 1, len(pieces)):
+                            value += "/" + pieces[right]
+                            if value in name_to_docs:
+                                found_docs.update(name_to_docs[value])
+            fallback = set(remaining_docs) if not indexed else unusual_docs.intersection(remaining_docs)
+            for doc in fallback:
+                if any(re.search(r"(?<![\w.-])" + re.escape(n) + r"(?![\w.-])", current_doc) for n in remaining_docs[doc]):
+                    found_docs.add(doc)
+            for doc in sorted(found_docs, key=order.__getitem__):
                 if doc in visited_docs:
                     continue
-                if any(part.startswith(".") for part in doc.relative_to(skill_dir).parts):
-                    continue
-                doc_rel = doc.relative_to(skill_dir).as_posix()
-                # Require a path or filename token, not an arbitrary substring.
-                names = {doc_rel, doc.name}
-                if any(re.search(r"(?<![\w.-])" + re.escape(n) + r"(?![\w.-])", current_doc) for n in names):
-                    visited_docs.add(doc)
-                    documentation.append(content)
-                    pending_docs.append(content)
+                visited_docs.add(doc)
+                remaining_docs.pop(doc, None)
+                content = docs[doc]
+                documentation.append(content)
+                pending_docs.append(content)
 
     def documented_module(script: Path, content: str) -> bool:
         if script.suffix.lower() != ".py":
@@ -974,13 +1049,15 @@ def check_referenced_file_integrity(skill_dir: Path, skill_md_path: Path, skill_
             candidates.add(".".join(parts[1:]))
         for module in candidates:
             esc = re.escape(module)
+            if module not in content:
+                continue
             if ("." in module or script.name == "__init__.py") and re.search(
                 r"(?:-m\s+|\bfrom\s+|\bimport\s+|" + _INLINE_BUNDLE_QUOTE + r")" + esc + r"(?!\w|\.\w)",
                 content,
             ):
                 return True
         # python -m module, when the module lives in the scripts directory.
-        if re.search(r"-m\s+" + re.escape(script.stem) + r"(?!\w|\.\w)", content):
+        if script.stem in content and re.search(r"-m\s+" + re.escape(script.stem) + r"(?!\w|\.\w)", content):
             return True
         return False
 

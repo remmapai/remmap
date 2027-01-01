@@ -10,7 +10,7 @@ import struct
 import zipfile
 from pathlib import Path
 
-from remmap.models import Finding, ScanResult
+from remmap.models import Finding, ScanResult, Severity
 from remmap.rules import make_finding
 from remmap.scanners.common import deduplicate_findings, iter_files, line_snippet, rel_target, safe_read_text
 
@@ -433,6 +433,11 @@ def scan_model(target: str | Path) -> ScanResult:
                         line=int(getattr(df, "line", 1) or 1),
                         message=str(getattr(df, "message", "") or getattr(df, "title", "")),
                         evidence=str(getattr(df, "evidence", "") or "")[:300],
+                        severity=(
+                            Severity.INFO
+                            if fid == "MDL036" and (getattr(df, "metadata", None) or {}).get("provenance_url")
+                            else None
+                        ),
                     )
                 )
     except Exception:

@@ -1279,6 +1279,72 @@ def _run_osv_live_checks(
                 )
 
 
+_LICENSE_COLLECTION_DIRS = {"third_party", "third-party", "thirdparty", "third_party_libs"}
+_ATTRIBUTION_MANIFESTS = {
+    "cargo.toml", "go.mod", "package.json", "pyproject.toml", "requirements.txt",
+    "setup.cfg", "metadata", "pkg-info",
+}
+_ATTRIBUTION_LICENSE_RE = re.compile(
+    r"(?:licen[cs]es?|copying|copyright|notices?|unlicense|authors)(?:[-_.][a-z0-9_.-]+)?",
+    re.I,
+)
+
+
+def _is_attribution_manifest(path: Path, root: Path) -> bool:
+    """Return True for metadata-only copies kept in a third-party license collection."""
+    try:
+        relative = path.relative_to(root) if root.is_dir() else path
+    except ValueError:
+        relative = path
+    parts = relative.parts
+    package = None
+    for i in range(len(parts) - 2):
+        if parts[i].lower() in _LICENSE_COLLECTION_DIRS and parts[i + 1].lower() in ("licenses", "licences"):
+            # <collection>/<ecosystem>/<package>@<version> or <collection>/<package>@<version>
+            for depth in (i + 2, i + 3):
+                if depth < len(parts) - 1:
+                    name = parts[depth]
+                    at = name.rfind("@")
+                    if at > 0 and at < len(name) - 1:
+                        base = root if root.is_dir() else Path()
+                        package = base.joinpath(*parts[:depth + 1])
+                        break
+            if package is not None:
+                break
+    if package is None or path.is_symlink():
+        return False
+    has_license = False
+    pending = [package]
+    count = 0
+    try:
+        while pending:
+            directory = pending.pop()
+            if directory.is_symlink():
+                return False
+            for child in directory.iterdir():
+                count += 1
+                if count > 500 or child.is_symlink():
+                    return False
+                if child.is_dir():
+                    pending.append(child)
+                    continue
+                if not child.is_file():
+                    return False
+                low = child.name.lower()
+                if child.suffix.lower() in {
+                    ".sh", ".bash", ".zsh", ".py", ".js", ".mjs", ".cjs", ".ts",
+                    ".exe", ".dll", ".so", ".bat", ".cmd", ".ps1", ".rb", ".pl",
+                }:
+                    return False
+                if _ATTRIBUTION_LICENSE_RE.fullmatch(child.name):
+                    has_license = True
+                elif low not in _ATTRIBUTION_MANIFESTS:
+                    return False
+        return has_license
+    except OSError:
+        return False
+
+
 def scan_deps(
     target: str | Path,
     *,
@@ -1304,6 +1370,7 @@ def scan_deps(
         result.files_scanned += 1
         rel = rel_target(path, root)
         name = path.name.lower()
+        first_finding = len(result.findings)
 
         if name == "package.json":
             _audit_package_json(path, rel, text, result.findings, resolved)
@@ -1331,6 +1398,10 @@ def scan_deps(
             for lineno, raw in enumerate(text.splitlines(), start=1):
                 if _PLAIN_HTTP_RE.search(raw) or _URL_CRED_RE.search(raw):
                     _check_url_risks(raw, rel, lineno, result.findings)
+
+        added = result.findings[first_finding:]
+        if any(f.rule_id == "DEP008" for f in added) and _is_attribution_manifest(path, root):
+            result.findings[first_finding:] = [f for f in added if f.rule_id != "DEP008"]
 
     if live:
         if osv_fetcher is None:

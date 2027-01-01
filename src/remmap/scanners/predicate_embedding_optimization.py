@@ -8,6 +8,7 @@ import re
 
 from remmap.models import Finding
 from remmap.rules import make_finding
+from remmap.scanners.scan_cache import parse_python
 
 _OBJ = r"(?:this|the|the\s+following|following)"
 _TEXT = r"(?:string|text|word|phrase)"
@@ -77,7 +78,7 @@ def _python(rel: str, text: str) -> list[Finding]:
     from remmap.scanners.agent_data_boundary import _Scope, _scopes
 
     try:
-        tree = ast.parse(text)
+        tree = parse_python(text)
     except (SyntaxError, ValueError, RecursionError):
         return []
     out: list[Finding] = []
@@ -206,7 +207,7 @@ def _embedding_python(rel: str, text: str) -> list[Finding]:
     from remmap.scanners.additional_optimization import _chain
     from remmap.scanners.agent_data_boundary import _Scope, _scopes
 
-    tree = ast.parse(text)
+    tree = parse_python(text)
     out: list[Finding] = []
     for _, nodes in _scopes(tree):
         scope = _Scope(nodes)

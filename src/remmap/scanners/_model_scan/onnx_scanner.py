@@ -6,6 +6,7 @@ from pathlib import Path
 import posixpath
 import re
 from typing import Any, Iterator
+from urllib.parse import unquote, urlsplit
 
 from .metadata_checks import scan_metadata_for_injection_and_obfuscation
 from .model import Finding, ModelBOM, ScanLimits
@@ -33,6 +34,41 @@ _SUSPICIOUS_ONNX_META_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 _URI_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
+
+
+def _plain_provenance_url(key: str, text: str) -> bool:
+    if key.lower() not in {
+        "url", "homepage", "home_page", "project_url", "repository", "repository_url",
+        "source_url", "license", "licence", "license_url", "licence_url",
+    }:
+        return False
+    value = text.strip()
+    if not value or any(ch.isspace() for ch in value):
+        return False
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme.lower() != "https" or parsed.username is not None or parsed.password is not None:
+            return False
+        if parsed.port is not None or parsed.query or "?" in value:
+            return False
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower()
+    if host not in {
+        "github.com", "gitlab.com", "bitbucket.org", "huggingface.co",
+        "opensource.org", "www.apache.org", "apache.org", "spdx.org",
+        "creativecommons.org", "onnx.ai", "pytorch.org",
+    }:
+        return False
+    path = unquote(parsed.path).lower()
+    parts = [part for part in path.split("/") if part]
+    if any(part in {"download", "downloads", "releases", "resolve", "raw", "archive", "exec", "execute"} for part in parts):
+        return False
+    if re.search(r"\.(?:onnx|pt|pth|bin|pkl|pickle|safetensors|h5|exe|dll|so|dylib|sh|py|js|zip|tar|gz|tgz|whl)$", path):
+        return False
+    if host in {"github.com", "gitlab.com", "bitbucket.org", "huggingface.co"}:
+        return len(parts) >= 2
+    return True
 
 
 class _ProtobufError(Exception):
@@ -191,6 +227,19 @@ def scan_onnx_file(
         for label, pat in _SUSPICIOUS_ONNX_META_PATTERNS:
             m = pat.search(text)
             if m:
+                if label == "url" and location.startswith("onnx:metadata:") and _plain_provenance_url(key, text):
+                    from .model import Severity
+                    info = _make_finding(
+                        "MS035",
+                        file_str,
+                        f"ONNX metadata '{key}' contains a project provenance or license URL.",
+                        location,
+                        m.group(0)[:120],
+                        {"key": key, "pattern": label, "provenance_url": True},
+                    )
+                    info.severity = Severity.INFO
+                    findings.append(info)
+                    continue
                 findings.append(
                     _make_finding(
                         "MS035",

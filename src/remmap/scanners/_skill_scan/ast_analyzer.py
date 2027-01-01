@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dataclasses_replace
 from typing import Any
 
 from .rules import Finding, SarifFix, make_finding
@@ -234,6 +234,79 @@ def _make_shell_true_fix(lines: list[str], kw: ast.keyword, path: str) -> SarifF
         inserted_text="shell=False",
         uri=path,
     )
+
+
+_TEMPLATE_DIRS = {"code_templates", "code-templates", "code_template", "code-template"}
+
+
+def _replace_template_placeholders(source: str, changed: list[bool]) -> str:
+    """Replace substitution markers outside Python strings and comments."""
+    marker = re.compile(r"\[[A-Z][A-Z0-9_]*\]|\{\{\s*[A-Z][A-Z0-9_]*\s*\}\}")
+    out: list[str] = []
+    i = 0
+    backslash = chr(92)
+    while i < len(source):
+        ch = source[i]
+        if ch == "#":
+            end = source.find(chr(10), i)
+            if end < 0:
+                end = len(source)
+            out.append(source[i:end])
+            i = end
+            continue
+        if ch in (chr(34), chr(39)):
+            quote = ch * 3 if source.startswith(ch * 3, i) else ch
+            end = i + len(quote)
+            while end < len(source):
+                if source[end] == backslash:
+                    end += 2
+                    continue
+                if source.startswith(quote, end):
+                    end += len(quote)
+                    break
+                end += 1
+            end = min(end, len(source))
+            out.append(source[i:end])
+            i = end
+            continue
+        match = marker.match(source, i)
+        if match:
+            out.append("template_placeholder")
+            changed[0] = True
+            i = match.end()
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+_NOTEBOOK_LINE_RE = re.compile(
+    r"^(?P<indent>[ \t]*)(?:%%?(?:pip|conda|mamba|time|timeit|capture|writefile|bash|sh|env|cd|ls|pwd|matplotlib|load_ext|autoreload|run|who|whos|reset|debug|prun|sql|html|javascript|file)\b|![ \t]*[A-Za-z]).*$",
+    re.M,
+)
+
+
+def _normalize_python_template(source: str, path: str) -> tuple[str, bool]:
+    parts = [part.lower() for part in path.replace(chr(92), "/").split("::")[0].split("/")[:-1]]
+    is_template = any(part in _TEMPLATE_DIRS for part in parts)
+    changed = False
+
+    def magic(match: re.Match[str]) -> str:
+        nonlocal changed
+        changed = True
+        # Keep executable notebook shell lines visible as data for later review.
+        text = match.group(0)
+        body = text[len(match.group("indent")):]
+        if body.startswith("!") or body.startswith(("%%bash", "%%sh")):
+            return match.group("indent") + "__notebook_shell__ = " + repr(body)
+        return match.group("indent") + "pass"
+
+    normalized = _NOTEBOOK_LINE_RE.sub(magic, source)
+    if is_template:
+        state = [changed]
+        normalized = _replace_template_placeholders(normalized, state)
+        changed = state[0]
+    return normalized, changed
 
 
 class _PythonAstScanner:
@@ -793,15 +866,33 @@ class _PythonAstScanner:
         try:
             tree = ast.parse(self.source, filename=self.path)
         except (SyntaxError, ValueError) as exc:
-            line = getattr(exc, "lineno", None) or 1
-            msg = getattr(exc, "msg", str(exc))
-            self._emit(
-                "SKL032",
-                f"Unable to parse Python AST (syntax error or obfuscated script): {msg}",
-                line,
-                resource=self.path,
-            )
-            return self.findings, self.capabilities
+            normalized, recognized = _normalize_python_template(self.source, self.path)
+            tree = None
+            if recognized:
+                try:
+                    tree = ast.parse(normalized, filename=self.path)
+                except (SyntaxError, ValueError):
+                    tree = None
+            if tree is None:
+                line = getattr(exc, "lineno", None) or 1
+                msg = getattr(exc, "msg", str(exc))
+                parts = self.path.replace(chr(92), "/").split("/")[:-1]
+                if recognized and any(part.lower() in _TEMPLATE_DIRS for part in parts):
+                    finding = make_finding(
+                        "SKL032",
+                        f"Python code template requires substitution before parsing: {msg}",
+                        self.path, line=line, resource=self.path,
+                    )
+                    finding = dataclasses_replace(finding, severity="info")
+                    self.findings.append(finding)
+                else:
+                    self._emit(
+                        "SKL032",
+                        f"Unable to parse Python AST (syntax error or obfuscated script): {msg}",
+                        line,
+                        resource=self.path,
+                    )
+                return self.findings, self.capabilities
 
         for stmt in tree.body:
             self._visit_stmt(stmt)

@@ -7,6 +7,7 @@ import re
 
 from remmap.models import Finding
 from remmap.rules import make_finding
+from remmap.scanners.scan_cache import parse_python
 
 _TASKS = (
     (
@@ -75,7 +76,7 @@ def _python(rel: str, text: str) -> list[Finding]:
     from remmap.scanners.agent_data_boundary import _Scope, _scopes
 
     try:
-        tree = ast.parse(text)
+        tree = parse_python(text)
     except (SyntaxError, ValueError, RecursionError):
         return []
     out: list[Finding] = []

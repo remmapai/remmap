@@ -8,6 +8,16 @@
 - **Plugin bundle scanner (PLG001-PLG003)**: reviews Cursor, Claude Code, Codex, and Antigravity plugin bundles as one trust unit, flagging risky hook commands, unpinned or plaintext plugin MCP servers, and components that escape the bundle or conflict with bundled skills. The scanner belongs to the ai-security module.
 
 ### Fixed
+- **Scan performance**: reuses file contents, directory listings, and Python syntax trees within a scan and reduces repeated traversal during skill discovery and reference checks.
+- **Attribution manifests (DEP008)**: ignores missing lockfiles for metadata-only copies stored in third-party license collections, while retaining other dependency and security checks.
+- **Skill installation commands (SKL011)**: consumes Python installer option arguments and recognizes plain references to Markdown documentation.
+- **Skill reference checks (SKL036)**: recognizes lowercase placeholder links and consumer-workspace files supplied by matching setup templates.
+- **Python code templates (SKL032)**: analyzes recognized template placeholders and notebook magics and reports unresolved templates as informational.
+- **CI secret output (CI008)**: recognizes brace groups and subshells whose output is redirected to a file.
+- **ONNX metadata (MDL036)**: reports plain HTTPS project and license metadata URLs as informational.
+- **LLM output limits (OPT009)**: resolves local JavaScript configuration builders and reports mocked clients in tests as informational.
+- **Duplicate skill instructions (OPT006)**: groups informational duplicates between distribution copies of the same skill, while retaining actionable duplicates between instructions loaded together.
+- **Credential access checks (SKL002)**: ignores a single credential-file mention that the directive explicitly excludes.
 - **Compose port bindings (CTR019)**: recognizes loopback bindings when host ports use interpolation, while retaining findings for ports published on all interfaces.
 - **Infrastructure finding paths**: Kubernetes, Terraform, and other infrastructure findings, including configuration parse errors, identify the originating file.
 - **Skill reference checks (SKL036)**: ignores inline references to files whose existence the agent checks and files that a named skill sets up, while retaining explicit Markdown links.

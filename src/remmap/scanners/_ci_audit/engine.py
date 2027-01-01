@@ -16,6 +16,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from .fixer import compute_fix_for_finding, get_changed_files_since
 from .platforms_extra import audit_azure, audit_bitbucket
+from .redirections import redirected_secret_lines
 from .rules import Finding, RULES, sort_findings
 from .taint import (
     analyze_github_script,
@@ -259,6 +260,7 @@ def _check_common(
                 break
 
     # Command-level checks: CI008, CI009, CI024
+    redirected_secrets = redirected_secret_lines(cmd_blocks, SECRET_PRINT_RE)
     for line_no, cmd in cmd_blocks:
         stripped = cmd.strip()
         if not stripped or stripped.startswith("#"):
@@ -270,7 +272,7 @@ def _check_common(
                 re.I,
             )
         )
-        if SECRET_PRINT_RE.search(stripped) and not _piped_to_consumer:
+        if SECRET_PRINT_RE.search(stripped) and not _piped_to_consumer and line_no not in redirected_secrets:
             _add(
                 findings,
                 ignores,

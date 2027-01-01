@@ -9,6 +9,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from remmap.models import Finding, Severity
+from remmap.scanners.scan_cache import walk_python
 
 _TEST_DIRS = {"test", "tests", "__tests__", "tests_integ", "testing", "test_utils", "fixtures", "__fixtures__", "testdata", "e2e", "integration_tests", "integration-tests"}
 _EXAMPLE_DIRS = {"example", "examples", "sample", "samples", "docs", "docs_src", "doc", "cookbook", "benchmarks"}
@@ -72,7 +73,7 @@ class PythonContext:
         self.parents: dict[ast.AST, ast.AST] = {}
         self.mutations: dict[str, list[ast.AST]] = {}
         self._rag_cache: dict[int, bool] = {}
-        for parent in ast.walk(tree):
+        for parent in walk_python(tree):
             for child in ast.iter_child_nodes(parent):
                 self.parents[child] = parent
             n = parent
@@ -288,7 +289,7 @@ class PythonContext:
         if not hasattr(self, "_contains_cache"):
             self._contains_cache: dict[frozenset[str], dict[int, bool]] = {}
             self._file_markers: set[str] = set()
-            for item in ast.walk(self.tree):
+            for item in walk_python(self.tree):
                 if isinstance(item, ast.Constant) and isinstance(item.value, str):
                     self._file_markers.add(item.value)
                 elif isinstance(item, ast.keyword) and item.arg:
@@ -503,7 +504,7 @@ def rag_call_relevant(ctx: PythonContext, call: ast.Call, kind: str) -> bool:
 
 
 def _scope_feeds_llm(ctx: PythonContext, scope: ast.AST) -> bool:
-    for n in ast.walk(scope):
+    for n in walk_python(scope):
         if not isinstance(n, ast.Call):
             continue
         chain = expr_key(n.func)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+
 from remmap.models import ScanResult
 from remmap.scanners.a2a import is_a2a_file, scan_a2a
 from remmap.scanners.email_agent import is_email_agent_source
@@ -45,6 +46,7 @@ from remmap.scanners.crawl_log import is_crawl_log_file, scan_crawl_log
 from remmap.scanners.telemetry import is_telemetry_file, scan_telemetry
 from remmap.scanners.triage import is_triage_snapshot, scan_triage
 from remmap.scanners.deps import is_deps_file, scan_deps
+from remmap.scanners.scan_cache import scan_session
 
 
 
@@ -61,6 +63,7 @@ def _is_test_source(path: Path, root: Path) -> bool:
     return name.startswith("test_") or ".test." in name or ".spec." in name or name.endswith("_test.py")
 
 
+@scan_session
 def scan_auto(target: str | Path, *, allowed_scanners: set[str] | None = None) -> ScanResult:
     """Auto-detect applicable file types under target and run all matching scanners in one pass."""
     root = Path(target)

@@ -11,6 +11,7 @@ from remmap.models import Finding
 from remmap.rules import make_finding
 from remmap.scanners.common import iter_files, rel_target, safe_read_text
 from remmap.scanners.agent_data_boundary import _SKIP, _TEST_NAME, _Scope, _chain, _scopes
+from remmap.scanners.scan_cache import parse_python, walk_python
 
 _JS = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
 _APPROVAL_SERVERS = {"MCPServerStdio", "MCPServerSse", "MCPServerStreamableHttp"}
@@ -18,7 +19,7 @@ _APPROVAL_SERVERS = {"MCPServerStdio", "MCPServerSse", "MCPServerStreamableHttp"
 
 def _imports(tree: ast.AST) -> dict[str, str]:
     names: dict[str, str] = {}
-    for n in ast.walk(tree):
+    for n in walk_python(tree):
         if isinstance(n, ast.Import):
             for a in n.names:
                 if a.asname:
@@ -63,7 +64,7 @@ def scan_agent_safeguards(rel: str, text: str, suffix: str) -> list[Finding]:
                 "require_approval",
             )):
                 return []
-            tree = ast.parse(text)
+            tree = parse_python(text)
             imports = _imports(tree)
             out: dict[tuple[str, int], Finding] = {}
             for _, nodes in _scopes(tree):
@@ -317,7 +318,7 @@ def scan_duplicate_request_tools(rel: str, text: str, suffix: str) -> list[Findi
     out: list[Finding] = []
     try:
         if suffix == ".py":
-            tree = ast.parse(text)
+            tree = parse_python(text)
             for _, nodes in _scopes(tree):
                 scope = _Scope(nodes)
                 for call in nodes:
@@ -407,7 +408,7 @@ def scan_duplicate_request_tools(rel: str, text: str, suffix: str) -> list[Findi
 
 def _python_mutated(name: str, tree: ast.AST) -> bool:
     """Skip variables whose list or dictionary contents may have changed."""
-    for n in ast.walk(tree):
+    for n in walk_python(tree):
         if isinstance(n, (ast.Subscript, ast.Attribute)) and isinstance(n.ctx, (ast.Store, ast.Del)):
             base = n.value
             while isinstance(base, (ast.Subscript, ast.Attribute)):

@@ -7,6 +7,7 @@ import re
 
 from remmap.models import Finding
 from remmap.rules import make_finding
+from remmap.scanners.scan_cache import parse_python, walk_python
 
 BT = chr(96)
 _TASKS = (
@@ -92,12 +93,12 @@ def _first(expr: ast.AST, parents: dict) -> bool:
 
 def _python(rel: str, text: str) -> list[Finding]:
     try:
-        tree = ast.parse(text)
+        tree = parse_python(text)
     except (SyntaxError, ValueError):
         return []
-    parents = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
+    parents = {c: p for p in walk_python(tree) for c in ast.iter_child_nodes(p)}
     out: list[Finding] = []
-    scopes = [tree] + [n for n in ast.walk(tree) if isinstance(n, _SCOPES)]
+    scopes = [tree] + [n for n in walk_python(tree) if isinstance(n, _SCOPES)]
     for scope in scopes:
         nodes: list[ast.AST] = []
         stack = list(ast.iter_child_nodes(scope))
@@ -152,7 +153,7 @@ def _python(rel: str, text: str) -> list[Finding]:
             if not (isinstance(parent, ast.Assign) and len(parent.targets) == 1 and isinstance(parent.targets[0], ast.Name)):
                 continue
             name = parent.targets[0].id
-            whole = list(ast.walk(scope))
+            whole = list(walk_python(scope))
             writes = [x for x in whole if isinstance(x, ast.Name) and x.id == name and isinstance(x.ctx, (ast.Store, ast.Del))]
             uses = [x for x in whole if isinstance(x, ast.Name) and x.id == name and isinstance(x.ctx, ast.Load)]
             if len(writes) == 1 and uses and all(_first(u, parents) for u in uses):

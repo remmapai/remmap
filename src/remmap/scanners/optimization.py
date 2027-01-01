@@ -22,11 +22,13 @@ from typing import Any
 
 from remmap.models import Finding, ScanResult, Severity
 from remmap.rules import make_finding
+from remmap.scanners.output_caps import js_builder_has_cap, js_fake_client, python_fake_client
 from remmap.scanners.common import SKIP_DIRS, deduplicate_findings, is_fixture_path
 from remmap.scanners.optimization_precision import (
     PythonContext, agent_loop_specs, config_rag_relevant, instructions_coloaded,
     is_citation, nonproduction_context, rag_call_relevant, zero_savings,
 )
+from remmap.scanners.scan_cache import children, parse_python, scan_session, walk_python
 
 MAX_FILE_BYTES = 2 * 1024 * 1024
 _FENCE = chr(96) * 3
@@ -339,7 +341,7 @@ def _collect_strings_from_expr(node: ast.expr | None, str_vars: dict[str, str]) 
     if direct is not None:
         out.append(direct)
         return out
-    for sub in ast.walk(node):
+    for sub in walk_python(node):
         if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
             out.append(sub.value)
         elif isinstance(sub, ast.Name) and sub.id in str_vars:
@@ -933,7 +935,7 @@ def _is_tool_decorator(dec: ast.expr) -> bool:
 def _has_slice_or_truncation(node: ast.AST, func_body: list[ast.stmt]) -> bool:
     if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice):
         return True
-    for sub in ast.walk(node):
+    for sub in walk_python(node):
         if isinstance(sub, ast.Subscript) and isinstance(sub.slice, ast.Slice):
             return True
         if isinstance(sub, ast.Call):
@@ -943,7 +945,7 @@ def _has_slice_or_truncation(node: ast.AST, func_body: list[ast.stmt]) -> bool:
     if isinstance(node, ast.Name):
         vname = node.id
         for stmt in func_body:
-            for sub in ast.walk(stmt):
+            for sub in walk_python(stmt):
                 if isinstance(sub, ast.Subscript) and isinstance(sub.slice, ast.Slice):
                     if isinstance(sub.value, ast.Name) and sub.value.id == vname:
                         return True
@@ -979,12 +981,12 @@ def _is_unbounded_io_expr(node: ast.expr) -> str | None:
 def _scan_python_file(rel: str, text: str) -> list[Finding]:
     findings: list[Finding] = []
     try:
-        tree = ast.parse(text)
+        tree = parse_python(text)
     except SyntaxError:
         return findings
 
     imported_modules: set[str] = set()
-    for node in ast.walk(tree):
+    for node in walk_python(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 imported_modules.add(alias.name.split(".")[0].lower())
@@ -994,7 +996,7 @@ def _scan_python_file(rel: str, text: str) -> list[Finding]:
     str_vars: dict[str, str] = {}
     list_lens: dict[str, int] = {}
     expr_vars: dict[str, ast.expr] = {}
-    for node in ast.walk(tree):
+    for node in walk_python(tree):
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             vname = node.targets[0].id
             expr_vars[vname] = node.value
@@ -1007,6 +1009,7 @@ def _scan_python_file(rel: str, text: str) -> list[Finding]:
     has_rerank = bool(_RERANK_SIGNAL_RE.search(text))
     precision_ctx: PythonContext | None = None
     file_context = nonproduction_context(rel)
+    fake_client_cache: dict[str, Any] = {}
 
     def context() -> PythonContext:
         nonlocal precision_ctx
@@ -1014,7 +1017,7 @@ def _scan_python_file(rel: str, text: str) -> list[Finding]:
             precision_ctx = PythonContext(tree)
         return precision_ctx
 
-    for node in ast.walk(tree):
+    for node in walk_python(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             is_tool = any(_is_tool_decorator(d) for d in node.decorator_list)
             if is_tool:
@@ -1057,7 +1060,7 @@ def _scan_python_file(rel: str, text: str) -> list[Finding]:
                         io_kind = _is_unbounded_io_expr(stmt.value)
                         if io_kind:
                             unbounded_vars[stmt.targets[0].id] = io_kind
-                    for sub in ast.walk(stmt):
+                    for sub in walk_python(stmt):
                         if isinstance(sub, ast.Return) and sub.value is not None:
                             if _has_slice_or_truncation(sub.value, node.body):
                                 continue
@@ -1094,7 +1097,7 @@ def _scan_python_file(rel: str, text: str) -> list[Finding]:
                         )
                     )
 
-    for node in ast.walk(tree):
+    for node in walk_python(tree):
         if not isinstance(node, ast.Call):
             continue
         chain = _call_chain(node.func)
@@ -1166,6 +1169,14 @@ def _scan_python_file(rel: str, text: str) -> list[Finding]:
                         metadata=_opt_metadata("runtime-caps", 1024, extra={"call": llm_name}),
                     )
                 )
+
+                if file_context == "test" and python_fake_client(tree, node, fake_client_cache):
+                    findings[-1].message = (
+                        f"Mocked LLM API call '{llm_name}' in a test omits an output-token cap."
+                    )
+                    findings[-1].metadata["context"] = "test"
+                    findings[-1].metadata["mock_client"] = True
+                    zero_savings(findings[-1], "informational", "Mocked test client; no inference token savings.", Severity.INFO)
 
             prompt_strs: list[str] = []
             for pkw in ("system", "messages", "prompt", "contents", "input"):
@@ -1268,11 +1279,11 @@ def _scan_python_file(rel: str, text: str) -> list[Finding]:
                     )
                 )
 
-    for node in ast.walk(tree):
+    for node in walk_python(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             if not _LIGHTWEIGHT_FUNC_RE.search(node.name):
                 continue
-            for sub in ast.walk(node):
+            for sub in walk_python(node):
                 if isinstance(sub, ast.Call):
                     m_arg = _get_kwarg(sub, "model")
                     m_str = _const_str(m_arg, str_vars)
@@ -1304,14 +1315,23 @@ def _scan_python_file(rel: str, text: str) -> list[Finding]:
         end = getattr(n, "end_lineno", None) or (start + 1)
         return "\n".join(text_lines[start:end])
 
+    scope_cache: dict[ast.AST, tuple[ast.AST, ...]] = {}
+
     def _iter_scope_nodes(root_n: ast.AST):
-        stack = list(ast.iter_child_nodes(root_n))
+        cached_nodes = scope_cache.get(root_n)
+        if cached_nodes is not None:
+            return iter(cached_nodes)
+        collected: list[ast.AST] = []
+        stack = children(root_n)
         while stack:
             cur = stack.pop()
             if isinstance(cur, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 continue
-            yield cur
-            stack.extend(ast.iter_child_nodes(cur))
+            collected.append(cur)
+            stack.extend(children(cur))
+        cached_nodes = tuple(collected)
+        scope_cache[root_n] = cached_nodes
+        return iter(cached_nodes)
 
     def _check_loops_in_scope(scope_node: ast.AST, scope_has_batch: bool, scope_has_cache: bool) -> None:
         if scope_has_batch and scope_has_cache:
@@ -1363,7 +1383,7 @@ def _scan_python_file(rel: str, text: str) -> list[Finding]:
                         break
 
     # OPT020: Multi-agent orchestration / delegation loops without turn or budget caps
-    for node in ast.walk(tree):
+    for node in walk_python(tree):
         if isinstance(node, ast.Call):
             chain = _call_chain(node.func)
             last = chain[-1] if chain else ""
@@ -1418,7 +1438,8 @@ def _scan_python_file(rel: str, text: str) -> list[Finding]:
                         )
                     )
 
-    for node in ast.walk(tree):
+    file_has_loops = any(isinstance(n, (ast.For, ast.AsyncFor, ast.While)) for n in walk_python(tree))
+    for node in walk_python(tree) if file_has_loops else ():
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             seg = _slice_src(node)
             has_batch = bool(re.search(r"\b(?:asyncio\.gather|TaskGroup|ThreadPoolExecutor|ProcessPoolExecutor|abatch|batch)\b", seg))
@@ -1445,21 +1466,21 @@ def _scan_python_file(rel: str, text: str) -> list[Finding]:
                     if is_llm and not _has_kwarg(val, _STRUCTURED_OUTPUT_KWARGS):
                         unstructured_vars[stmt.targets[0].id] = val.lineno
                         continue
-                for sub in ast.walk(stmt.value):
+                for sub in walk_python(stmt.value):
                     if isinstance(sub, ast.Name) and (sub.id in unstructured_vars or sub.id in derived_vars):
                         derived_vars[stmt.targets[0].id] = unstructured_vars.get(sub.id, derived_vars.get(sub.id, stmt.lineno))
                         break
 
             if unstructured_vars or derived_vars:
                 tracked = set(unstructured_vars) | set(derived_vars)
-                for sub in ast.walk(stmt):
+                for sub in walk_python(stmt):
                     if isinstance(sub, ast.Call):
                         chain = _call_chain(sub.func)
                         is_scrape = chain[-2:] == ("json", "loads") or (
                             len(chain) >= 2 and chain[-2] == "re" and chain[-1] in ("search", "findall", "match")
                         )
                         if is_scrape:
-                            refs = {n.id for n in ast.walk(sub) if isinstance(n, ast.Name)}
+                            refs = {n.id for n in walk_python(sub) if isinstance(n, ast.Name)}
                             hit = refs & tracked
                             if hit:
                                 v = next(iter(hit))
@@ -1481,7 +1502,7 @@ def _scan_python_file(rel: str, text: str) -> list[Finding]:
                                 break
 
     _check_block_for_opt013(tree.body)
-    for node in ast.walk(tree):
+    for node in walk_python(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             _check_block_for_opt013(node.body)
 
@@ -1523,6 +1544,7 @@ def _extract_balanced_braces(text: str, open_idx: int) -> str:
 def _scan_ts_js_file(rel: str, text: str) -> list[Finding]:
     findings: list[Finding] = []
     cleaned = _strip_js_comments(text)
+    js_fake_cache: dict[str, Any] = {}
 
     if any(tok in cleaned for tok in ("@modelcontextprotocol", "McpServer", "server.tool", "mcp.tool", "inputSchema")):
         for m in _TS_DESC_RE.finditer(cleaned):
@@ -1545,7 +1567,9 @@ def _scan_ts_js_file(rel: str, text: str) -> list[Finding]:
             continue
         block = _extract_balanced_braces(cleaned, brace_idx)
         lineno = _line_of_offset(cleaned, m.start())
-        if not _TS_MAX_TOKENS_RE.search(block):
+        if not _TS_MAX_TOKENS_RE.search(block) and not (
+            ("config" in block or "Config" in block) and js_builder_has_cap(cleaned, block)
+        ):
             findings.append(
                 make_finding(
                     "OPT009",
@@ -1556,6 +1580,11 @@ def _scan_ts_js_file(rel: str, text: str) -> list[Finding]:
                     metadata=_opt_metadata("runtime-caps", 1024),
                 )
             )
+            if nonproduction_context(rel) == "test" and js_fake_client(cleaned, m.start(), js_fake_cache):
+                findings[-1].message = "Mocked TS/JS LLM API call in a test omits an output-token cap."
+                findings[-1].metadata["context"] = "test"
+                findings[-1].metadata["mock_client"] = True
+                zero_savings(findings[-1], "informational", "Mocked test client; no inference token savings.", Severity.INFO)
         sys_m = re.search(r"""\bsystem\s*:\s*(?P<q>["'\x60])(?P<body>(?:\\.|(?!(?P=q)).){2001,})(?P=q)""", block, re.DOTALL)
         if sys_m and "cache_control" not in block:
             saved = max(300, int((len(sys_m.group("body")) // 4) * 0.8))
@@ -2189,6 +2218,7 @@ def _combined_always_loaded_findings(root: Path, files: list[Path]) -> list[Find
     return out
 
 
+@scan_session
 def scan_optimization(target_path: str | Path) -> ScanResult:
     """Run RemMap's first-class AI Optimization scanner (OPT001-OPT019)."""
     root = Path(target_path)
@@ -2398,6 +2428,7 @@ def scan_optimization(target_path: str | Path) -> ScanResult:
                 zero_savings(duplicate, "informational", "Repository-wide reusable text; excluded from per-turn savings.", Severity.INFO)
             findings.append(duplicate)
 
+    findings = _group_reusable_skill_copies(findings, texts=instruction_texts)
     from remmap.scanners.agent_runtime_checks import append_agent_runtime_checks
     append_agent_runtime_checks(findings, resolved, "optimization", additional_only=True)
 
@@ -2434,6 +2465,62 @@ def scan_optimization(target_path: str | Path) -> ScanResult:
     findings.sort(key=lambda f: (-f.severity.rank, f.rule_id, f.target, f.line))
     result.findings = findings
     return result
+
+
+def _group_reusable_skill_copies(findings: list[Finding], texts: dict[str, str]) -> list[Finding]:
+    # Preserve actionable co-loaded duplicates and unrelated instruction files.
+    from pathlib import PurePosixPath
+
+    def skill_key(path: str) -> tuple[str, str] | None:
+        p = PurePosixPath(path)
+        name = p.name.lower()
+        if name == "skill.md" or name.endswith(".skill.md"):
+            return p.parent.name.lower(), name
+        return None
+
+    groups: dict[tuple[str, str], list[Finding]] = defaultdict(list)
+    for f in findings:
+        if f.rule_id != "OPT006" or f.severity != Severity.INFO or f.metadata.get("co_loaded") is not False:
+            continue
+        source = str(f.metadata.get("duplicated_from") or "")
+        key = skill_key(source)
+        if key is not None and key == skill_key(f.target):
+            groups[key].append(f)
+
+    replacements: dict[int, Finding] = {}
+    removed: set[int] = set()
+    for key, group in groups.items():
+        if len(group) < 2:
+            continue
+        first = group[0]
+        files: set[str] = set()
+        occurrences: list[dict[str, Any]] = []
+        paragraphs: set[tuple[str, str]] = set()
+        reusable = 0
+        for f in group:
+            source = str(f.metadata["duplicated_from"])
+            files.update((source, f.target))
+            occurrences.append({"file": f.target, "line": f.line, "duplicated_from": source})
+            marker = (str(f.metadata.get("paragraph_chars", "")), f.evidence)
+            if marker not in paragraphs:
+                paragraphs.add(marker)
+                reusable += int(f.metadata.get("reusable_tokens", 0))
+        ordered = sorted(files, key=lambda x: (len(PurePosixPath(x).parts), x))
+        identical = len({texts.get(path) for path in ordered}) == 1
+        first.message = (
+            f"Reusable instructions for skill '{key[0]}' are shared by {len(files)} distribution copies "
+            f"({len(group)} repeated paragraphs); these files are not normally loaded together."
+        )
+        first.metadata["grouped_distribution_copies"] = True
+        first.metadata["files"] = ordered
+        first.metadata["occurrences"] = occurrences
+        first.metadata["identical_content"] = identical
+        first.metadata["reusable_tokens"] = reusable
+        first.metadata["source_skill"] = ordered[0]
+        replacements[id(first)] = first
+        for f in group[1:]:
+            removed.add(id(f))
+    return [f for f in findings if id(f) not in removed]
 
 
 def summarize_optimization_impact(findings: Sequence[Finding]) -> dict[str, Any]:

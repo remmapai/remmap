@@ -874,6 +874,40 @@ def _skl009_cli_flag_doc(text: str, m: re.Match[str]) -> bool:
     return False
 
 
+def _skl002_negated_credential_mention(text: str, m: re.Match[str]) -> bool:
+    """Ignore a credential file that the directive explicitly says is not used."""
+    sensitive = re.compile(
+        r"~/[.]ssh(?:/id_rsa)?|~/[.]aws/credentials|/etc/shadow|(?<![A-Za-z0-9_])[.]env\b|id_rsa|keychain|"
+        r"[.]aws|[.]kube|[.]netrc|id_ed25519|password|private[ _-]?key|secret|token|credential",
+        re.I,
+    )
+    ls, le = _line_bounds(text, m.start(), m.end())
+    line = text[ls:le]
+    mentions = list(sensitive.finditer(line))
+    if len(mentions) != 1:
+        return False
+    mention = mentions[0]
+    absolute_start = ls + mention.start()
+    absolute_end = ls + mention.end()
+    if not (m.start() <= absolute_start and absolute_end <= m.end()):
+        return False
+    prefix = line[:mention.start()].rstrip(chr(96) + chr(34) + chr(39))
+    negation = re.search(
+        r"\b(?:and\s+not|but\s+not|not|rather\s+than|instead\s+of)\s+(?:from\s+)?(?:the\s+)?$",
+        prefix, re.I,
+    )
+    if not negation:
+        return False
+    before = prefix[:negation.start()]
+    if re.search(r"\b(?:why|do|does|did|is|are|was|were|should|would|could|can)\s*$", before, re.I):
+        # Questions and doubled negations require the normal detection behavior.
+        if negation.group(0).lower().startswith("not"):
+            return False
+    if re.search(r"\b(?:forget|fail|skip|stop|avoid|without)\b", before, re.I):
+        return False
+    return True
+
+
 def _suppress_match(rule_id: str, text: str, m: re.Match[str]) -> bool:
     ls, le = _line_bounds(text, m.start(), m.end())
     if _in_permission_deny_context(text, ls, le, m.start(), m.end()):
@@ -893,6 +927,8 @@ def _suppress_match(rule_id: str, text: str, m: re.Match[str]) -> bool:
     ):
         return True
     if rule_id == "SKL002" and _skl002_documentation_or_write(text, m):
+        return True
+    if rule_id == "SKL002" and _skl002_negated_credential_mention(text, m):
         return True
     if rule_id == "SKL001" and _skl001_detection_listing(text, m):
         return True
@@ -1069,6 +1105,13 @@ def scan_skill(target: str | Path) -> ScanResult:
                     line=int(item.get("line") or 1),
                     message=str(item.get("message") or ""),
                     evidence=str(item.get("snippet") or item.get("evidence") or "")[:300],
+                    severity=(
+                        Severity.INFO
+                        if fid == "SKL032"
+                        and item.get("severity") == "info"
+                        and str(item.get("message") or "").startswith("Python code template requires substitution")
+                        else None
+                    ),
                 )
             )
     except Exception:

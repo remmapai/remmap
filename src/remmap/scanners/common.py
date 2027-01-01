@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Iterable
 from urllib.parse import urlparse
 
+from remmap.scanners.scan_cache import current_cache
+
 
 SKIP_DIRS = {
     ".git",
@@ -84,6 +86,24 @@ def is_fixture_path(path: str | Path, root: str | Path | None = None) -> bool:
 
 def iter_files(target: str | Path) -> list[Path]:
     """Walk target file or directory, skipping noisy VCS/dependency and test fixture folders."""
+    cache = current_cache()
+    if cache is None:
+        return _iter_files(target)
+    root = Path(target)
+    key = str(root)
+    directories = getattr(cache, "directories", None)
+    if directories is None:
+        directories = {}
+        cache.directories = directories
+    if key not in directories:
+        result = _iter_files(root)
+        if len(directories) < 1024:
+            directories[key] = tuple(result)
+        return result
+    return list(directories[key])
+
+
+def _iter_files(target: str | Path) -> list[Path]:
     root = Path(target)
     if not root.exists():
         return []
@@ -99,14 +119,41 @@ def iter_files(target: str | Path) -> list[Path]:
 
 def safe_read_text(path: Path, max_bytes: int = MAX_TEXT_BYTES) -> str | None:
     """Read a UTF-8 text file safely, returning None if binary or oversized."""
+    cache = current_cache()
     try:
-        size = path.stat().st_size
+        if cache is None:
+            size = path.stat().st_size
+        else:
+            info = path.stat()
+            size = info.st_size
         if size > max_bytes:
             return None
+        if cache is not None:
+            name = str(path)
+            signature = (info.st_dev, info.st_ino, size, info.st_mtime_ns, info.st_ctime_ns, info.st_mode)
+            key = (name,)
+            cached = cache.files.get(key)
+            if cached is not None and cached[0] == signature:
+                cache.files.move_to_end(key)
+                return cached[1]
         raw = path.read_bytes()
         if b"\x00" in raw[:4096]:
-            return None
-        return raw.decode("utf-8", errors="replace")
+            result = None
+        else:
+            result = raw.decode("utf-8", errors="replace")
+        if cache is not None:
+            cost = (len(result) if result is not None else 0) + len(name) + 256
+            previous = cache.files.pop(key, None)
+            if previous is not None:
+                cache.file_chars -= previous[2]
+            limit = 32_000_000
+            if cost <= limit:
+                while cache.files and cache.file_chars + cost > limit:
+                    _, old = cache.files.popitem(last=False)
+                    cache.file_chars -= old[2]
+                cache.files[key] = (signature, result, cost)
+                cache.file_chars += cost
+        return result
     except OSError:
         return None
 
@@ -129,8 +176,27 @@ def line_snippet(text: str, line_no: int) -> str:
 def rel_target(path: Path, base: str | Path) -> str:
     """Return a clean relative path string when possible."""
     try:
-        base_path = Path(base).resolve()
-        resolved = path.resolve()
+        cache = current_cache()
+        if cache is None:
+            base_path = Path(base).resolve()
+            resolved = path.resolve()
+        else:
+            paths = getattr(cache, "resolved_paths", None)
+            if paths is None:
+                paths = {}
+                cache.resolved_paths = paths
+            base_key = str(Path(base))
+            path_key = str(path)
+            base_path = paths.get(base_key)
+            if base_path is None:
+                base_path = Path(base).resolve()
+                if len(paths) < 50000:
+                    paths[base_key] = base_path
+            resolved = paths.get(path_key)
+            if resolved is None:
+                resolved = path.resolve()
+                if len(paths) < 50000:
+                    paths[path_key] = resolved
         if base_path.is_file():
             return path.name
         return resolved.relative_to(base_path).as_posix()
