@@ -9,6 +9,7 @@ import math
 import os
 import re
 import stat
+import subprocess
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -956,7 +957,7 @@ def _named(path: Path, root: Path) -> bool:
             return False
         if any(part in {
             "docs", "doc", "documentation", "references", "reference", "templates",
-            "template", "src", "skills", "guides",
+            "template", "src", "skills", "guides", "sample", "samples",
         } for part in dirs):
             return False
         markdown_dirs = {
@@ -1142,6 +1143,94 @@ def _python_scope(a: _Audit, scope: ast.AST) -> None:
             walk(statement)
 
 
+def _build_configuration(path: Path) -> bool:
+    name = path.name.lower()
+    return (
+        name in {
+            "package.json", "package-lock.json", "npm-shrinkwrap.json", "composer.json",
+            "composer.lock", "jsconfig.json", "deno.json", "deno.jsonc", "biome.json",
+            "biome.jsonc", "bower.json", "jest.config.json", "pytest.json",
+            "lerna.json", "nx.json", "turbo.json", "angular.json", "renovate.json",
+            ".eslintrc.json", ".prettierrc.json", "manifest.json",
+        }
+        or bool(re.fullmatch(r"(?:tsconfig|jsconfig)(?:[._-][\w.-]+)?\.json", name))
+        or bool(re.fullmatch(r"(?:vite|vitest|jest|eslint|prettier|babel|webpack|rollup|playwright)\.config\.json", name))
+    )
+
+
+def _memory_marker_text(text: str) -> bool:
+    for match in re.finditer(
+        r"""["']?(kind|type|store_type|storeType|format)["']?\s*:\s*["']([\w-]+)["']""", text
+    ):
+        value = _n(match.group(2))
+        if value in _MARKERS or (match.group(1) == "kind" and value == "memory"):
+            return True
+    return False
+
+
+def _project_memory(path: Path) -> bool:
+    if path.suffix.lower() not in {".md", ".markdown"}:
+        return False
+    dirs = [p.lower() for p in path.resolve().parts[:-1]]
+    for i, part in enumerate(dirs):
+        if part in {"memory-bank", "memory_bank", ".memory-bank", ".memory_bank"}:
+            return True
+        if part in {".serena", ".clinerules", ".roo", ".kilocode", ".kiro", ".agents"}:
+            if i + 1 < len(dirs) and dirs[i + 1] in {
+                "memories", "memory", "memory-bank", "memory_bank", "project-memory", "project_memory",
+            }:
+                return True
+        if part in {".project-memory", "project-memory", "project_memory"}:
+            return True
+    return False
+
+
+def _tracked_project_file(path: Path, cache: dict[Path, set[Path] | None]) -> bool:
+    """Check version control without writing to the index or running repository hooks."""
+    resolved = path.resolve()
+    project = None
+    for parent in resolved.parents:
+        if (parent / ".git").exists():
+            project = parent
+            break
+    if project is None:
+        # Exported source archives retain the conventional directory layout without Git metadata.
+        return True
+    if project not in cache:
+        try:
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            process = subprocess.run(
+                ["git", "--no-optional-locks", "-c", "core.fsmonitor=false",
+                 "-c", "core.hooksPath=" + os.devnull, "-C", str(project),
+                 "ls-files", "-z"],
+                capture_output=True, timeout=10, check=False, env=env,
+            )
+            if process.returncode == 0:
+                cache[project] = {
+                    project / os.fsdecode(item)
+                    for item in process.stdout.split(b"\0") if item
+                }
+            else:
+                cache[project] = set()
+        except (OSError, subprocess.SubprocessError):
+            cache[project] = set()
+    tracked = cache[project]
+    return bool(tracked and resolved in tracked)
+
+
+def _has_memory_metadata(header: dict[str, Any]) -> bool:
+    d = _flat(header)
+    fields = {
+        *_SOURCES, *_VERIFICATION, *_RETENTION, *_CREATED, *_UPDATED, *_SHARED,
+        *_ISOLATION, *_SCOPE_IDS, *_SCOPE_BY, *_WRITEBACK, *_RETRIEVED,
+        "memory", "memories", "metadata", "meta", "payload", "id", "memoryid",
+    }
+    return (
+        _marked(_norm(header)) or _text(header.get("kind")) == "memory"
+        or any(k in d for k in fields)
+    )
+
+
 def scan_memory(target: str | Path, *, now: datetime | None = None) -> ScanResult:
     """Audit local memory and RAG exports without network access or modifying stored data."""
     result = ScanResult(subcommand="memory_audit", target=str(target), scanners_run=["memory_audit"])
@@ -1149,6 +1238,7 @@ def scan_memory(target: str | Path, *, now: datetime | None = None) -> ScanResul
     if not root.exists():
         result.errors.append(f"Target does not exist: {target}")
         return result
+    tracked_cache: dict[Path, set[Path] | None] = {}
     current = now or datetime.now(timezone.utc)
     current = current.replace(tzinfo=timezone.utc) if current.tzinfo is None else current.astimezone(timezone.utc)
 
@@ -1160,7 +1250,6 @@ def scan_memory(target: str | Path, *, now: datetime | None = None) -> ScanResul
             continue
         if path.name.lower() in {
             "readme.md", "changelog.md", "contributing.md", "license.md", "skill.md",
-            "package.json", "package-lock.json", "tsconfig.json", "composer.json",
         }:
             continue
         try:
@@ -1184,6 +1273,14 @@ def scan_memory(target: str | Path, *, now: datetime | None = None) -> ScanResul
             continue
         if not text.strip():
             continue
+        if suffix == ".json" and _build_configuration(path):
+            if root.is_dir():
+                if not _memory_marker_text(text):
+                    continue
+            elif path.name.lower() in {
+                "package.json", "package-lock.json", "tsconfig.json", "composer.json",
+            } and not _memory_marker_text(text):
+                continue
         try:
             if suffix == ".py":
                 _python(audit, text)
@@ -1196,7 +1293,7 @@ def scan_memory(target: str | Path, *, now: datetime | None = None) -> ScanResul
                     continue
                 front = _flat(header)
                 documented = any(
-                    part.lower() in {"docs", "doc", "documentation", "references", "reference", "templates", "template"}
+                    part.lower() in {"docs", "doc", "documentation", "references", "reference", "templates", "template", "sample", "samples"}
                     for part in relative.parts[:-1]
                 )
                 memory_metadata = (
@@ -1206,7 +1303,17 @@ def scan_memory(target: str | Path, *, now: datetime | None = None) -> ScanResul
                 )
                 if known or memory_metadata or _marked(_norm(header)) or _text(header.get("kind")) == "memory":
                     audit.relevant = True
+                    first_finding = len(audit.findings)
                     audit.entry({**header, "content": body}, {}, markdown=True, offset=offset)
+                    if (
+                        root.is_dir() and _project_memory(path)
+                        and not _has_memory_metadata(header)
+                        and _tracked_project_file(path, tracked_cache)
+                    ):
+                        audit.findings[first_finding:] = [
+                            f for f in audit.findings[first_finding:]
+                            if f.rule_id not in {"MEM002", "MEM005"}
+                        ]
             elif suffix in {".jsonl", ".ndjson"}:
                 records: list[tuple[Any, int]] = []
                 bad: list[int] = []

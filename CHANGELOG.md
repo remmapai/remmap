@@ -21,6 +21,11 @@
 - **MCP client schema resolver rule (MCP046)**: flags MCP client code that resolves tool schema references with jsonref, jsonschema RefResolver, a referencing Registry retrieve callback, or json-schema-ref-parser without restricting remote and file resolution.
 - **Plugin bundle scanner (PLG001-PLG003)**: reviews Cursor, Claude Code, Codex, and Antigravity plugin bundles as one trust unit, flagging risky hook commands, unpinned or plaintext plugin MCP servers, and components that escape the bundle or conflict with bundled skills. The scanner belongs to the ai-security module.
 
+### Precision improvements
+- **Agent payment context (PAY001-PAY005)**: distinguishes reusable payment SDK adapters, protocol implementations, and merchant-side handlers from outgoing agent payments; recognizes default and chained spending controls and authorization in directly imported sibling modules; audits dependency manifests only when they declare payment configuration; preserves protective instructions and keeps signing-secret analysis scoped to values that carry the secret.
+- **Curated project memory (MEM002, MEM005)**: treats version-controlled project guidance without memory metadata as persistent documentation while retaining checks for unsafe instructions; excludes sample documentation and build or test configuration from automatic memory discovery unless they declare a memory marker.
+- **Context-aware compression (OPT029-OPT032)**: preserves instructions repeated across distinct subsections, expected outputs, diagnostic references, and aligned reference columns; recommends shortening structural section delimiters; combines conditional cross-file duplicates into one informational finding per repository. Set `REMMAP_DETAILED_OPT032=1` to obtain detailed conditional findings.
+
 ### Fixed
 - **Shared instruction context (OPT032)**: excludes document-specific navigation, introductions attached to the following list or code block, and instructions whose relative links resolve to different files; estimated savings include only the remaining instructions.
 - **Numbered code listings (OPT031)**: preserves indentation in converted code listings with consecutive bare, colon-separated, or bar-separated line numbers while retaining findings for excess whitespace in prose.

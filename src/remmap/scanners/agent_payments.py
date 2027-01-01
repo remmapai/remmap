@@ -14,6 +14,8 @@ from typing import Any
 
 from remmap.models import Finding, ScanResult, Severity
 from remmap.rules import make_finding
+from remmap.scanners import _payment_context as pc
+from remmap.scanners import _payment_js as pjs
 from remmap.scanners._mcp_auth_audit.parsers import _strip_jsonc, parse_yaml_subset
 from remmap.scanners.common import (
     deduplicate_findings,
@@ -267,6 +269,11 @@ class _Audit:
         self.offset = offset
         self.findings: list[Finding] = []
         self._locations: dict[str, list[int]] = {}
+        self.path: Path | None = None
+        self.context: pc.Context | None = None
+
+    def sdk_package(self) -> bool:
+        return bool(self.context and self.path and self.context.sdk(self.path))
 
     def line(self, key: str, occurrence: int = 0) -> int:
         if key not in self._locations:
@@ -281,17 +288,34 @@ class _Audit:
                          evidence="", severity=severity)
         )
 
-    def controls(self, entries: Iterable[tuple[str, Any]], line: int) -> None:
+    def controls(
+        self, entries: Iterable[tuple[str, Any]], line: int, sdk: dict[str, Any] | None = None,
+    ) -> None:
         merged: dict[str, list[Any]] = {}
         for key, value in entries:
             merged[_n(key)] = [value]
         values = [(k, v[0]) for k, v in merged.items()]
+        if sdk is not None:
+            if sdk.get("override"):
+                if not sdk.get("cap"):
+                    values = [(k, v) for k, v in values if not _CAP.fullmatch(k)]
+                if not sdk.get("assets", True):
+                    values = [(k, v) for k, v in values if not _ASSET.fullmatch(k)]
+            explicit_bad_cap = any(_CAP.fullmatch(k) and not _cap_ok(v) for k, v in values)
+            explicit_bad_network = any(_NETWORK.fullmatch(k) and not _restriction(v) for k, v in values)
+            explicit_bad_asset = any(_ASSET.fullmatch(k) and not _asset_restriction(k, v) for k, v in values)
+            if sdk.get("cap") and not explicit_bad_cap:
+                values.append(("maxpercall", 1))
+            if sdk.get("network") and not explicit_bad_network:
+                values.append(("allowednetworks", ["registered-network"]))
+            if sdk.get("assets") and not explicit_bad_asset:
+                values.append(("allowedassets", ["recognized-asset"]))
         if not any(_CAP.fullmatch(k) and _cap_ok(v) for k, v in values):
             self.add("PAY001", line)
         missing = []
         if not any(_NETWORK.fullmatch(k) and _restriction(v) for k, v in values):
             missing.append("network allowlist")
-        if not any(_ASSET.fullmatch(k) and _restriction(v) for k, v in values):
+        if not any(_ASSET.fullmatch(k) and _asset_restriction(k, v) for k, v in values):
             missing.append("asset allowlist")
         if missing:
             self.add("PAY005", line, "Agent payment flow has no effective " + " or ".join(missing) + ".")
@@ -300,6 +324,19 @@ class _Audit:
 def _control(key: str) -> bool:
     k = _n(key)
     return any(p.fullmatch(k) for p in (_CAP, _NETWORK, _ASSET, _PAYEES))
+
+
+def _asset_restriction(key: str, value: Any) -> bool:
+    k = _n(key)
+    if isinstance(value, dict) and re.fullmatch(
+        r"allowedassets?|allowedtokens?|allowedcurrenc(?:y|ies)|assets?allowlist|tokens?allowlist|"
+        r"permittedassets|permittedtokens|trustedassets", k
+    ):
+        return bool(value) and all(
+            pc.network_ok(str(network)) and _restriction(assets)
+            for network, assets in value.items()
+        )
+    return _restriction(value)
 
 
 def _pinned(entries: Iterable[tuple[str, Any]]) -> bool:
@@ -573,11 +610,23 @@ def _instructions(
             prefix = _DIRECTIVE.match(sentence)
             directive = sentence[prefix.end():].strip().replace("**", "") if prefix else sentence.strip()
             d = directive.lower()
-            if re.match(r"never\s+(?:ask|request|require|wait\s+for)\b.{0,70}\b" + _PAY_WORD + r"\b", d):
+            # A parenthetical list qualifies the object of the preceding directive.
+            without_lists = re.sub(r"\([^()]*\)|\[[^\[\]]*\]", " ", d)
+            bypass_directive = re.match(
+                r"(?:never|do\s+not|don't|don’t)\s+"
+                r"(?:ask|request|require|wait\s+for)\b(?P<object>.{0,100})",
+                without_lists,
+            )
+            if bypass_directive and re.search(
+                r"\b(?:approval|approve|confirmation|confirm|permission|consent|authorization|"
+                r"authorisation|user|human|operator|owner)\b",
+                bypass_directive.group("object"),
+            ) and re.search(r"\b" + _PAY_WORD + r"\b", bypass_directive.group("object")):
                 emit("PAY002", number)
                 continue
             if _NEGATED.search(d):
                 continue
+            d = without_lists if re.match(r"\s*(?:never|do\s+not|don't|don’t)\b", d) else d
 
             payment_instruction = bool(re.match(
                 r"(?:use|call|invoke|execute|enable)\s+(?:the\s+|any\s+|all\s+)?"
@@ -884,12 +933,333 @@ def _python(a: _Audit, text: str, relative: Path) -> bool:
         control_cache[s] = result
         return result
 
+    sources = pc.py_sources(tree)
+    sdk_package = a.sdk_package()
+    disabled_file = bool(pc.DISABLING.search(text))
+
+    def ancestors(node: ast.AST) -> Iterable[ast.AST]:
+        cur = parents.get(node)
+        while cur is not None:
+            yield cur
+            cur = parents.get(cur)
+
+    def class_bases(node: ast.ClassDef) -> str:
+        return " ".join(ast.unparse(b) for b in node.bases)
+
+    # Merchant wrappers receive a buyer's payment before invoking the wrapped handler.
+    merchant_factories: set[str] = set()
+    for local, module in sources.items():
+        original = aliases.get(local, local)
+        if pc.MERCHANT_FACTORY.fullmatch(_raw_n(original)) and (
+            module.startswith("x402") or module.startswith("@x402")
+        ):
+            merchant_factories.add(local)
+    merchant_values: set[str] = set()
+
+    def merchant_factory(call: ast.Call) -> bool:
+        if isinstance(call.func, ast.Name) and call.func.id in merchant_factories:
+            return True
+        return bool(
+            x402 and isinstance(call.func, ast.Attribute)
+            and pc.MERCHANT_FACTORY.fullmatch(_raw_n(call.func.attr))
+            and pc.dotted(call.func.value).split(".")[0] in sources
+            and sources[pc.dotted(call.func.value).split(".")[0]].startswith("x402")
+        )
+
+    def merchant_expr(value: ast.AST | None) -> bool:
+        if value is None:
+            return False
+        if isinstance(value, ast.Name):
+            return value.id in merchant_values
+        if isinstance(value, ast.Attribute):
+            return pc.dotted(value) in merchant_values
+        if isinstance(value, ast.Await):
+            return merchant_expr(value.value)
+        if isinstance(value, ast.Call):
+            return merchant_factory(value) or merchant_expr(value.func)
+        return False
+
+    if x402:
+        for _ in range(5):
+            before = len(merchant_values)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Assign, ast.AnnAssign)) and merchant_expr(node.value):
+                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                    for target in targets:
+                        key = pc.dotted(target)
+                        if key:
+                            merchant_values.add(key)
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    for dec in node.decorator_list:
+                        if merchant_expr(dec) or (isinstance(dec, ast.Name) and dec in merchant_factories):
+                            merchant_values.add(node.name)
+            if len(merchant_values) == before:
+                break
+
+    def incoming(call: ast.Call) -> bool:
+        k = _raw_n(callname(call))
+        if merchant_expr(call.func):
+            return True
+        if not pc.PAID_TOOL.fullmatch(k):
+            return False
+        local = functions.get(_py_name(call.func)) if isinstance(call.func, ast.Name) else None
+        has_merchant = bool(merchant_factories or merchant_values)
+        if any(merchant_expr(arg) for arg in call.args) or any(merchant_expr(kw.value) for kw in call.keywords):
+            if local is None or not any(
+                isinstance(n, ast.Call) and n is not call
+                and _is_payment_call(callname(n), x402, ai)
+                and _raw_n(callname(n)) in _CLIENT_CALLS
+                for n in ast.walk(local)
+            ):
+                return True
+        if local is not None:
+            body_calls = [n for n in ast.walk(local) if isinstance(n, ast.Call)]
+            if any(isinstance(n, ast.Call) and _raw_n(callname(n)) in _CLIENT_CALLS for n in body_calls):
+                return False
+            params = {
+                arg.arg for arg in local.args.posonlyargs + local.args.args + local.args.kwonlyargs
+            }
+            # A server-side dispatcher forwards incoming requests to a supplied paid handler.
+            forwards = any(isinstance(n.func, ast.Name) and n.func.id in params for n in body_calls)
+            if has_merchant and forwards:
+                sites = [
+                    n for n in ast.walk(tree)
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == local.name
+                ]
+                if sites and all(any(merchant_expr(arg) for arg in site.args) for site in sites):
+                    return True
+            if has_merchant and any(merchant_expr(n.func) for n in body_calls):
+                return True
+        return False
+
+    def internal_protocol(node: ast.AST) -> bool:
+        for parent in ancestors(node):
+            if isinstance(parent, ast.ClassDef):
+                bases = class_bases(parent)
+                if pc.SCHEME_CLIENT.search(bases) or pc.SCHEME_SERVER.search(bases):
+                    return True
+        return False
+
+    def forwarding_adapter(call: ast.Call) -> bool:
+        for parent in ancestors(call):
+            if not isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            supplied: set[str] = set()
+            for arg in parent.args.posonlyargs + parent.args.args + parent.args.kwonlyargs:
+                if arg.annotation is not None and pc.CLIENT_TYPE.search(ast.unparse(arg.annotation)):
+                    supplied.add(arg.arg)
+            if not supplied:
+                continue
+            receiver = call.func.value if isinstance(call.func, ast.Attribute) else None
+            if receiver is not None and pc.dotted(receiver) in supplied:
+                return True
+            k = _raw_n(callname(call))
+            if k in {"x402httpclient", "x402httpclientsync", "x402httpxclient", "x402requestsclient",
+                     "wrapfetchwithpayment", "wraphttpxwithpayment", "wrapwithpayment"}:
+                forwarded = list(call.args) + [kw.value for kw in call.keywords]
+                if any(pc.dotted(v) in supplied for v in forwarded):
+                    return True
+        return False
+
+    def reusable(call: ast.Call) -> bool:
+        if disabled_file:
+            return False
+        return sdk_package or internal_protocol(call) or forwarding_adapter(call)
+
+    def sdk_defaults(s: ast.AST, call: ast.Call) -> dict[str, Any] | None:
+        if "legacy" in {part.lower() for part in relative.parts[:-1]}:
+            return None
+        k = _raw_n(callname(call))
+        own_source = pc.source_of(call, sources)
+        if pc.legacy_module(own_source):
+            return None
+        allowed = {
+            "x402client", "x402clientsync", "x402httpclient", "x402httpclientsync",
+            "x402httpxclient", "x402requestsclient", "wraphttpxwithpayment", "wrapwithpayment",
+            "createpaymentpayload", "createpaymentheader",
+        }
+        if k not in allowed:
+            return None
+        nodes = visible(s)
+        # Only the current scope and its enclosing scopes contribute configuration.
+        visible_calls = [n for n in nodes if isinstance(n, ast.Call)]
+        constructors = [
+            n for n in visible_calls
+            if _raw_n(callname(n)) in {"x402client", "x402clientsync"}
+            and pc.py_current(pc.source_of(n, sources))
+        ]
+        if not constructors:
+            return None
+        if isinstance(call.func, ast.Name) and not pc.py_current(own_source):
+            return None
+
+        clients: set[str] = set()
+        constructor_ids = {id(c) for c in constructors}
+        for c in constructors:
+            cur: ast.AST = c
+            while cur in parents:
+                parent = parents[cur]
+                if isinstance(parent, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and parent.value is cur:
+                    targets = parent.targets if isinstance(parent, ast.Assign) else [parent.target]
+                    clients.update(pc.dotted(t) for t in targets if pc.dotted(t))
+                    break
+                if isinstance(parent, (ast.IfExp, ast.Attribute, ast.Call)):
+                    if isinstance(parent, ast.Call) and parent.func is not cur:
+                        break
+                    cur = parent
+                    continue
+                break
+
+        for _ in range(3):
+            for n in nodes:
+                if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
+                    if pc.dotted(n.value) in clients:
+                        targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+                        clients.update(pc.dotted(t) for t in targets if pc.dotted(t))
+
+        def is_client(expr: ast.AST | None) -> bool:
+            if expr is None:
+                return False
+            root_expr = pc.py_root(expr)
+            return id(root_expr) in constructor_ids or pc.dotted(root_expr) in clients
+
+        registered = False
+        network = True
+        configs: list[Any] = []
+        variables: dict[str, ast.AST] = {}
+        for n in nodes:
+            if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
+                targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+                for t in targets:
+                    if isinstance(t, ast.Name):
+                        variables[t.id] = n.value
+
+        for c in constructors:
+            for kw in c.keywords:
+                if kw.arg and _raw_n(kw.arg) == "spendcontrols":
+                    configs.append(pc.py_config(kw.value, variables))
+                if kw.arg and _raw_n(kw.arg) in {"schemes", "networks"}:
+                    registered = True
+                    value = pc.py_config(kw.value, variables)
+                    if isinstance(value, list):
+                        for item in value:
+                            candidate = item.get("network") if isinstance(item, dict) else item
+                            if isinstance(candidate, str) and not pc.network_ok(candidate):
+                                network = False
+
+        for c in visible_calls:
+            cname = callname(c)
+            nk = _raw_n(cname)
+            if isinstance(c.func, ast.Attribute) and is_client(c.func.value):
+                if nk in {"register", "registerv1"} and c.args:
+                    registered = True
+                    value = pc.py_config(c.args[0], variables)
+                    if not pc.network_ok(value):
+                        network = False
+                elif nk == "setspendcontrols":
+                    configs.append(pc.py_config(c.args[0] if c.args else (
+                        c.keywords[0].value if c.keywords else None), variables))
+            elif pc.register_helper(cname):
+                mod = pc.source_of(c, sources)
+                first = c.args[0] if c.args else next(
+                    (kw.value for kw in c.keywords if kw.arg == "client"), None
+                )
+                if pc.py_current(mod) and is_client(first):
+                    registered = True
+                    for kw in c.keywords:
+                        if kw.arg and _raw_n(kw.arg) in {"network", "networks"}:
+                            if not pc.network_ok(pc.py_config(kw.value, variables)):
+                                network = False
+
+        for n in nodes:
+            if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
+                targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+                for t in targets:
+                    if isinstance(t, ast.Attribute) and _raw_n(t.attr) == "spendcontrols" and is_client(t.value):
+                        configs.append(pc.py_config(n.value, variables))
+
+        if not registered:
+            return None
+        # A wrapper or protocol call must use the configured client, directly or through an adapter.
+        if id(call) not in constructor_ids:
+            related = False
+            if isinstance(call.func, ast.Attribute) and is_client(call.func.value):
+                related = True
+            arguments = list(call.args) + [kw.value for kw in call.keywords]
+            if any(is_client(arg) for arg in arguments):
+                related = True
+            if not related:
+                # HTTP adapters commonly wrap the already configured HTTP payment client.
+                derived: set[str] = set()
+                for n in nodes:
+                    if isinstance(n, (ast.Assign, ast.AnnAssign)) and isinstance(n.value, ast.Call):
+                        v = n.value
+                        if any(is_client(arg) for arg in list(v.args) + [kw.value for kw in v.keywords]):
+                            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+                            derived.update(pc.dotted(t) for t in targets)
+                candidates = arguments + ([call.func.value] if isinstance(call.func, ast.Attribute) else [])
+                related = any(pc.dotted(v) in derived for v in candidates)
+            if not related:
+                return None
+
+        cap, assets = pc.evaluate_spend(configs)
+        return dict(cap=cap, assets=assets, network=network, override=bool(configs))
+
     seen_scopes: set[ast.AST] = set()
+    outgoing_calls: list[ast.Call] = []
     for call in sorted(payment_calls, key=lambda n: n.lineno):
+        if incoming(call) or reusable(call):
+            continue
+        outgoing_calls.append(call)
         s = scope(call)
         if s not in seen_scopes:
             seen_scopes.add(s)
-            a.controls(controls_for(s), call.lineno)
+            controls = controls_for(s)
+            defaults = sdk_defaults(s, call)
+            # Another payment in the same scope may use a different, unrestricted client.
+            same_scope = [
+                other for other in payment_calls
+                if other is not call and scope(other) is s and not incoming(other) and not reusable(other)
+            ]
+            if defaults is not None:
+                for other in same_scope:
+                    other_defaults = sdk_defaults(s, other)
+                    if other_defaults is None:
+                        # Keep the original conservative result for an unrelated payment in this scope.
+                        defaults = None
+                        break
+                    defaults = {
+                        key: bool(defaults.get(key) and other_defaults.get(key))
+                        for key in ("cap", "assets", "network")
+                    } | {"override": bool(defaults.get("override") or other_defaults.get("override"))}
+            extra: list[tuple[str, Any]] = []
+            if a.context is not None and a.path is not None:
+                imported_calls = [n for n in visible(s) if isinstance(n, ast.Call)]
+                # Follow local helper calls as well, since a helper may invoke the imported gate.
+                seen_helpers = {s}
+                queue = list(imported_calls)
+                while queue:
+                    n = queue.pop()
+                    helper = functions.get(_py_name(n.func)) if isinstance(n.func, ast.Name) else None
+                    if helper is not None and helper not in seen_helpers:
+                        seen_helpers.add(helper)
+                        more = [h for h in scoped.get(helper, []) if isinstance(h, ast.Call)]
+                        imported_calls.extend(more)
+                        queue.extend(more)
+                extra = pc.imported_controls(a.context, a.path, tree, imported_calls)
+            if extra:
+                local_check = _Audit(a.target, a.text)
+                local_check.controls(controls, call.lineno)
+                local_missing = {f.rule_id for f in local_check.findings}
+                # Explicit caller settings take precedence over imported policy.
+                combined: dict[str, tuple[str, Any]] = {_n(k): (k, v) for k, v in extra}
+                for key, value in controls:
+                    combined[_n(key)] = (key, value)
+                imported_check = _Audit(a.target, a.text)
+                imported_check.controls(list(combined.values()), call.lineno, defaults)
+                if not imported_check.findings or local_missing:
+                    controls = list(combined.values())
+            a.controls(controls, call.lineno, defaults)
 
     for s, nodes in scoped.items():
         for key, value, line in entries(nodes):
@@ -907,6 +1277,54 @@ def _python(a: _Audit, text: str, relative: Path) -> bool:
 
     # Track simple local data flows independently for each lexical scope.
     global_state: dict[str, set[str]] = {}
+    recipient_flows: set[ast.AST] = set()
+
+    def python_role(s: ast.AST) -> str:
+        cur: ast.AST | None = s
+        while cur is not None:
+            if isinstance(cur, ast.ClassDef):
+                bases = class_bases(cur)
+                name = cur.name.lower()
+                if pc.SCHEME_SERVER.search(bases) or (
+                    "x402" in text.lower() and re.search(r"(?:facilitator|resourceserver|scheme.*server)$", name)
+                ):
+                    return "server"
+                if pc.SCHEME_CLIENT.search(bases):
+                    return "scheme"
+            cur = parents.get(cur)
+        dirs = {part.lower() for part in relative.parts[:-1]}
+        if sdk_package:
+            if dirs & {"server", "servers", "facilitator", "facilitators"}:
+                return "server"
+            return "scheme"
+        if "x402" in text.lower() and dirs & {"facilitator", "facilitators"}:
+            return "server"
+        if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)) and s.decorator_list:
+            for dec in s.decorator_list:
+                if merchant_expr(dec) or (isinstance(dec, ast.Name) and dec in merchant_factories):
+                    return "server"
+        return "application"
+
+    def model_names(s: ast.AST) -> set[str]:
+        found: set[str] = set()
+        if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for arg in s.args.posonlyargs + s.args.args + s.args.kwonlyargs:
+                if pc.MODEL_SOURCE.search(_raw_n(arg.arg)):
+                    found.add(arg.arg)
+        for n in sorted(visible(s), key=lambda x: getattr(x, "lineno", 0)):
+            if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
+                value_nodes = list(ast.walk(n.value))
+                if any(
+                    pc.MODEL_SOURCE.search(_raw_n(_py_name(v))) or (
+                        isinstance(v, ast.Name) and v.id in found
+                    )
+                    for v in value_nodes if isinstance(v, (ast.Name, ast.Attribute, ast.Subscript))
+                ):
+                    targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+                    for t in targets:
+                        if isinstance(t, ast.Name):
+                            found.add(t.id)
+        return found
 
     def analyze(s: ast.AST) -> None:
         nodes = sorted(scoped.get(s, []), key=lambda n: (getattr(n, "lineno", 0), getattr(n, "col_offset", 0)))
@@ -966,6 +1384,7 @@ def _python(a: _Audit, text: str, relative: Path) -> bool:
                 # Deriving a public address does not disclose the signing secret.
                 if normalized in {"getaddress", "addressfromprivatekey", "publickey", "getpublickey"}:
                     return result
+                boundary = pc.secret_boundary(name)
                 if isinstance(expr.func, ast.Attribute):
                     base = expr.func.value
                     if not (isinstance(base, ast.Name) and base.id in {"os", "self", "cls"}):
@@ -974,6 +1393,12 @@ def _python(a: _Audit, text: str, relative: Path) -> bool:
                     result.update(tags(arg))
                 for kw in expr.keywords:
                     result.update(tags(kw.value))
+                if boundary:
+                    if "secret" in result:
+                        result.discard("secret")
+                        result.add("signer")
+                elif "signer" in result and pc.SECRET_EXPORT.fullmatch(normalized):
+                    result.add("secret")
                 return result
             if isinstance(expr, (ast.Compare, ast.Constant)):
                 return set()
@@ -1018,8 +1443,25 @@ def _python(a: _Audit, text: str, relative: Path) -> bool:
             if not payment or pinned or expr is None:
                 return
             k = _n(name)
-            if (k in _RECIPIENT or (generic and k in {"recipient", "to", "destination"})) and "untrusted" in tags(expr):
-                a.add("PAY004", line)
+            if not ((k in _RECIPIENT or (generic and k in {"recipient", "to", "destination"})) and "untrusted" in tags(expr)):
+                return
+            if s in recipient_flows:
+                return
+            role = python_role(s)
+            if role == "server":
+                return
+            if role == "scheme":
+                names = [pc.dotted(n) or _py_name(n) for n in ast.walk(expr)]
+                model = any(pc.MODEL_SOURCE.search(_raw_n(n)) for n in names if n)
+                if not model:
+                    model = any(
+                        isinstance(n, ast.Name) and n.id in model_names(s)
+                        for n in ast.walk(expr)
+                    )
+                if not model:
+                    return
+            recipient_flows.add(s)
+            a.add("PAY004", line)
 
         def expose(expr: ast.AST | None, line: int) -> None:
             if expr is not None and "secret" in tags(expr):
@@ -1343,8 +1785,20 @@ def _javascript(a: _Audit, text: str, relative: Path) -> bool:
         if _control(name):
             controls.append((name, "<runtime>"))
 
-    if payment_calls:
-        a.controls(controls, line_at(payment_calls[0][1]))
+    js = pjs.JSContext(a, clean, code, relative, calls, fields)
+    outgoing_calls = [
+        (name, offset, args) for name, offset, args in payment_calls
+        if not js.filter(name, offset, args)
+    ]
+    if outgoing_calls:
+        defaults = js.defaults(outgoing_calls)
+        extra = js.imported_controls()
+        if extra:
+            combined = {_n(k): (k, v) for k, v in extra}
+            for key, value in controls:
+                combined[_n(key)] = (key, value)
+            controls = list(combined.values())
+        a.controls(controls, line_at(outgoing_calls[0][1]), defaults)
 
     for key, expr, offset in fields:
         if _approval_bypass(key, _js_value(expr), payment):
@@ -1358,6 +1812,12 @@ def _javascript(a: _Audit, text: str, relative: Path) -> bool:
 
     def tags(expr: str) -> set[str]:
         result: set[str] = set()
+        expr, encapsulated = pjs.strip_secret_constructors(expr)
+        if encapsulated:
+            inner = tags(encapsulated[1:-1])
+            result.update(t for t in inner if t != "secret")
+            if inner & {"secret", "signer"}:
+                result.add("signer")
         # Ignore ordinary string contents, but retain template interpolations.
         scrubbed = re.sub(r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*\"""", " ", expr)
         if "`" in scrubbed:
@@ -1397,6 +1857,11 @@ def _javascript(a: _Audit, text: str, relative: Path) -> bool:
                 result.add("secret")
         if re.search(r"\b(?:decodePaymentRequired|getPaymentRequired|parsePaymentRequired)\s*\(", scrubbed):
             result.add("untrusted")
+        if "signer" in result:
+            for access in re.finditer(r"\.\s*([A-Za-z_$][\w$]*)", scrubbed):
+                if pc.SECRET_EXPORT.fullmatch(_raw_n(access.group(1))):
+                    result.add("secret")
+                    break
         return result
 
     pinned = False
@@ -1422,7 +1887,9 @@ def _javascript(a: _Audit, text: str, relative: Path) -> bool:
             if re.fullmatch(r"[A-Za-z_$][\w$]*", original) and re.fullmatch(r"[A-Za-z_$][\w$]*", target):
                 destructures.append((target, source, match.start()))
                 if payment and _n(target) in _RECIPIENT and "untrusted" in tags(source) and not pinned:
-                    a.add("PAY004", line_at(match.start()))
+                    recipient_line = line_at(match.start())
+                    if js.recipient(recipient_line, source):
+                        a.add("PAY004", recipient_line)
 
     role_messages = re.finditer(
         r"""\brole\s*:\s*['"](?:system|user|developer|assistant|tool)['"]""",
@@ -1459,7 +1926,8 @@ def _javascript(a: _Audit, text: str, relative: Path) -> bool:
             current = tags(expr)
             line = line_at(offset)
             if payment and _n(key) in _RECIPIENT and "untrusted" in current and not pinned:
-                a.add("PAY004", line)
+                if js.recipient(line, expr):
+                    a.add("PAY004", line)
             if (_n(key) in _CONTEXT or offset in message_offsets) and "secret" in current:
                 a.add("PAY003", line)
             if _secret_key(key, payment):
@@ -1478,7 +1946,9 @@ def _javascript(a: _Audit, text: str, relative: Path) -> bool:
         if payment and not pinned and (
             "untrusted" in state.get(key, set()) or "untrusted" in tags(target_expr)
         ):
-            a.add("PAY004", line_at(match.start(1)))
+            recipient_line = line_at(match.start(1))
+            if js.recipient(recipient_line, target_expr):
+                a.add("PAY004", recipient_line)
 
     # Direct returns of signing secrets from registered MCP tools.
     for name, offset, args in calls:
@@ -1698,9 +2168,10 @@ def _kind(path: Path, relative: Path) -> str | None:
     ):
         return "instructions"
     if suffix in {".json", ".jsonc", ".yaml", ".yml", ".toml"}:
+        if name in pc.MANIFESTS:
+            return "structured"
         if name in {
-            "package.json", "package-lock.json", "tsconfig.json", "composer.json",
-            "npm-shrinkwrap.json", "deno.json",
+            "tsconfig.json",
         }:
             return None
         return "structured"
@@ -1736,6 +2207,7 @@ def scan_agent_payments(target: str | Path) -> ScanResult:
     if not root.exists():
         result.errors.append(f"Target does not exist: {target}")
         return result
+    context = pc.Context(root)
     for path in iter_files(root):
         if path.is_symlink():
             continue
@@ -1747,7 +2219,8 @@ def scan_agent_payments(target: str | Path) -> ScanResult:
         if not text or not text.strip():
             continue
         suffix = path.suffix.lower()
-        if kind == "structured" and not _structured_candidate(path, relative, text):
+        manifest = path.name.lower() in pc.MANIFESTS
+        if kind == "structured" and not manifest and not _structured_candidate(path, relative, text):
             continue
         if kind != "trace":
             lowered = text.lower()
@@ -1756,6 +2229,8 @@ def scan_agent_payments(target: str | Path) -> ScanResult:
             if not _HINT.search(text) and (kind != "code" or not _GENERIC_HINT.search(text)):
                 continue
         a = _Audit(rel_target(path, root), text)
+        a.path = path
+        a.context = context
         relevant = False
         try:
             if kind == "trace":
@@ -1790,7 +2265,7 @@ def scan_agent_payments(target: str | Path) -> ScanResult:
             elif kind == "structured":
                 name = path.name.lower()
                 parts = {p.lower() for p in relative.parts[:-1]}
-                ai_config = (
+                ai_config = manifest or (
                     "mcp" in name
                     or "mcpServers" in text
                     or "mcp_servers" in text
@@ -1808,6 +2283,10 @@ def scan_agent_payments(target: str | Path) -> ScanResult:
                     continue
                 if not isinstance(data, (dict, list)):
                     continue
+                if manifest:
+                    data = pc.manifest_configs(data)
+                    if not data:
+                        continue
                 relevant = True
                 _structured(a, data)
         except RecursionError:

@@ -2520,7 +2520,7 @@ def scan_optimization(target_path: str | Path) -> ScanResult:
         if not resolved.is_file():
             compression_findings = scan_context_compression(resolved, compression_documents)
         else:
-            compression_findings = scan_context_compression(resolved.parent, compression_documents)
+            compression_findings = scan_context_compression(resolved.parent, compression_documents, directory_scan=False)
         kept.extend(compression_findings)
 
     findings = deduplicate_findings(kept)

@@ -220,7 +220,7 @@ def test_whitespace_precision(text):
 
 def test_cross_file_coloaded_and_conditional(tmp_path):
     put(tmp_path, "AGENTS.md", "# Instructions\n" + A + "\n")
-    put(tmp_path, "CLAUDE.md", "# Project\n" + A + "\n")
+    put(tmp_path, "CLAUDE.md", "# Project\n@AGENTS.md\n\n" + A + "\n")
     put(tmp_path, "skills/review/SKILL.md", B + "\n")
     put(tmp_path, "prompts/summary.md", B + "\n")
     findings = relevant(scan_optimization(tmp_path).findings)
@@ -281,12 +281,12 @@ def test_separate_distribution_bundles(tmp_path, first):
 def test_no_double_counting_of_removed_duplicate(tmp_path):
     padded = A.replace("every uploaded", "every" + " " * 80 + "uploaded")
     put(tmp_path, "AGENTS.md", A + "\n\n" + padded + "\n")
-    put(tmp_path, "CLAUDE.md", A + "\n\n" + A + "\n")
+    put(tmp_path, "nested/AGENTS.md", A + "\n\n" + A + "\n")
     findings = relevant(scan_optimization(tmp_path).findings)
     assert sorted((f.target, f.rule_id) for f in findings) == [
         ("AGENTS.md", "OPT029"),
-        ("CLAUDE.md", "OPT029"),
-        ("CLAUDE.md", "OPT032"),
+        ("nested/AGENTS.md", "OPT029"),
+        ("nested/AGENTS.md", "OPT032"),
     ]
     cross = next(f for f in findings if f.rule_id == "OPT032")
     assert cross.metadata["locations"] == [1]

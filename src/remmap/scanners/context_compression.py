@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import posixpath
 import re
 from collections import defaultdict
@@ -237,11 +238,17 @@ _SELF_NAVIGATION = re.compile(
     r"(?:reference|document|guide|file|page|skill|section)\b",
     re.IGNORECASE,
 )
+_LOCAL_REFERENCE = re.compile(
+    r"\b(?:above|below|following|here|herein)\b|"
+    r"\bthis\s+(?:skill|file|section|guide|document|step|reference|page|workflow|"
+    r"template|matrix|table|list|prompt|instruction|instructions)\b",
+    re.IGNORECASE,
+)
 _MD_LINK = re.compile(r"!?\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^\s)]+)(?:\s+[^)\n]*)?\)")
 
 
 def _contextual_cross_file_unit(doc: _Doc, unit: _Unit) -> bool:
-    if _SELF_NAVIGATION.match(unit.key):
+    if _SELF_NAVIGATION.match(unit.key) or _LOCAL_REFERENCE.search(unit.key):
         return True
     if not unit.key.rstrip("*_ ").endswith(":"):
         return False
@@ -363,6 +370,101 @@ def _finding(
     )
 
 
+_DOCUMENTED_LOG = re.compile(
+    r"(?i)\b(?:expected(?:\s+[\w-]+){0,3}\s+logs?(?:\s+(?:pattern|output))?|"
+    r"log(?:ging)?\s+patterns?|diagnostic(?:s|\s+logs?|\s+output)?|"
+    r"example\s+(?:log(?:s|\s+output)?|output)|sample\s+(?:logs?|output))\b"
+)
+
+_BOLD_LABEL = re.compile(r"^(?:\*\*([^*\n]+)\*\*|__([^_\n]+)__)\s*:?\s*$")
+_CONDITIONAL_LABEL = re.compile(
+    r"^(?:if\b.+\bthen|else|otherwise|elif\b.*|when\b.+|"
+    r"(?:if|when|unless|in case)\s+.+)\s*[:：]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _title(line: str) -> bool:
+    title = line.strip()
+    return bool(
+        title and len(title) <= 100 and not _SEPARATOR.match(line)
+        and not _BULLET.match(line) and not _FENCE.match(line)
+        and not title.endswith((".", "!", "?"))
+        and len(title.split()) <= 12
+    )
+
+
+def _structural_delimiters(doc: _Doc) -> dict[int, str]:
+    found: dict[int, str] = {}
+    lines = doc.lines
+    sep = re.compile(r"^ {0,3}([=\-~#*_])\1{2,}[ \t]*$")
+    for i in range(1, len(lines) - 1):
+        before, title, after = lines[i - 1], lines[i], lines[i + 1]
+        if (
+            sep.fullmatch(before.rstrip()) and sep.fullmatch(after.rstrip())
+            and before.strip()[0] == after.strip()[0]
+            and _title(title)
+            and doc.kinds[i] in {"prose", "heading"}
+            and doc.kinds[i - 1] == "prose" and doc.kinds[i + 1] == "prose"
+        ):
+            found[i - 1] = title.strip()
+            found[i + 1] = title.strip()
+    return found
+
+
+def _subsections(doc: _Doc, delimiters: dict[int, str]) -> list[int]:
+    """Give each explicitly introduced subsection its own identity."""
+    result: list[int] = []
+    current = 0
+    counter = 0
+    lines = doc.lines
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if doc.kinds[i] == "heading" and i not in delimiters and not (
+            i > 0 and i - 1 in delimiters
+        ):
+            current = 0
+        elif _FENCE.match(line):
+            counter += 1
+            current = counter
+        elif i in delimiters:
+            # Paired delimiters around one title introduce a single section.
+            if not (i >= 2 and i - 2 in delimiters and delimiters[i - 2] == delimiters[i]):
+                counter += 1
+                current = counter
+        elif line.startswith(("    ", "\t")):
+            pass
+        elif doc.kinds[i] in {"prose", "log"}:
+            bold = _BOLD_LABEL.fullmatch(stripped)
+            short_colon = (
+                stripped.endswith(":") and 1 < len(stripped) <= 80
+                and len(stripped.split()) <= 10
+                and not _BULLET.match(line) and not _ORDERED.match(line)
+            )
+            plain = stripped.strip("*_ ")
+            conditional = (
+                len(plain) <= 100 and bool(_CONDITIONAL_LABEL.fullmatch(plain))
+                and (
+                    plain.endswith(":")
+                    or plain.casefold() in {"else", "otherwise"}
+                    or bool(re.fullmatch(r"(?i)(?:else|elif)\b.{0,90}:?|(?:if|when)\b.{0,90}\bthen", plain))
+                )
+            )
+            template = bool(re.fullmatch(
+                r"(?i)(?:\[(?:system|user|assistant|prompt|template|input|output|example)(?:\s+[\w -]{0,30})?\]|"
+                r"</?(?:system|user|assistant|prompt|template|example)>|"
+                r"(?:prompt template|system prompt|user prompt|example)\s*\d*)",
+                stripped,
+            ))
+            if bold or short_colon or conditional or template:
+                counter += 1
+                current = counter
+        result.append(current)
+    return result
+
+
+
+
 def _logs(doc: _Doc, rel: str, text: str) -> list[Finding]:
     if _LOG_EXACT.search(text):
         return []
@@ -381,6 +483,15 @@ def _logs(doc: _Doc, rel: str, text: str) -> list[Finding]:
         end = i
         if end - start < 8:
             continue
+        previous = start - 1
+        while previous >= 0 and (not lines[previous].strip() or _FENCE.match(lines[previous])):
+            previous -= 1
+            if start - previous > 4:
+                break
+        if previous >= 0 and start - previous <= 4:
+            introduction = lines[previous].replace("**", "").replace("__", "").strip()
+            if _DOCUMENTED_LOG.search(introduction):
+                continue
         local_removed: list[int] = []
         local_summaries: list[str] = []
         j = start + 1
@@ -433,11 +544,13 @@ def _logs(doc: _Doc, rel: str, text: str) -> list[Finding]:
 
 
 def _internal(doc: _Doc, rel: str, units: list[_Unit]) -> tuple[list[Finding], set[int]]:
-    seen: dict[tuple[tuple[str, ...], str], _Unit] = {}
+    delimiters = _structural_delimiters(doc)
+    sections = _subsections(doc, delimiters)
+    seen: dict[tuple[tuple[str, ...], int, str], _Unit] = {}
     duplicates: list[int] = []
     first_lines: list[int] = []
     for unit in units:
-        key = (unit.context, unit.key)
+        key = (unit.context, sections[unit.indices[0]], unit.key)
         if key in seen:
             duplicates.extend(unit.indices)
             first_lines.append(seen[key].indices[0])
@@ -445,40 +558,119 @@ def _internal(doc: _Doc, rel: str, units: list[_Unit]) -> tuple[list[Finding], s
             seen[key] = unit
 
     separators: dict[tuple[str, ...], list[int]] = defaultdict(list)
+    structural: dict[tuple[str, ...], list[int]] = defaultdict(list)
     for i, line in enumerate(doc.lines):
         # Short Markdown horizontal rules can intentionally separate sections.
         if (
             doc.kinds[i] == "prose" and not doc.scoped[i] and _SEPARATOR.match(line)
             and line.strip()[0] in "=~"
         ):
-            separators[(line.strip(), *doc.contexts[i])].append(i)
+            group = structural if i in delimiters else separators
+            group[(line.strip(), *doc.contexts[i])].append(i)
+    shorten: list[int] = []
     for key, indices in separators.items():
         if len(indices) >= 3:
             duplicates.extend(indices[1:])
             first_lines.extend([indices[0]] * (len(indices) - 1))
+    for indices in structural.values():
+        if len(indices) >= 3:
+            shorten.extend(i for i in indices if len(doc.lines[i].strip()) > 12)
 
     removed = set(duplicates)
-    if not duplicates:
+    if not duplicates and not shorten:
         return [], removed
     ordered = sorted(removed)
-    text = [doc.lines[i].strip() for i in ordered]
-    saved = estimate_tokens("\n".join(text))
+    shorten = sorted(set(shorten) - removed)
+    removed_text = [doc.lines[i].strip() for i in ordered]
+    original = removed_text + [doc.lines[i].strip() for i in shorten]
+    replacement = [doc.lines[i].strip()[0] * 12 for i in shorten]
+    saved = estimate_tokens("\n".join(original)) - (estimate_tokens("\n".join(replacement)) if replacement else 0)
+    chars = _char_count([doc.lines[i] for i in ordered]) + sum(
+        len(doc.lines[i].strip()) - 12 for i in shorten
+    )
+    saved = max(0, saved)
+    if shorten and not ordered:
+        description = f"Prompt contains {len(shorten)} long structural section delimiters"
+        advice = "Shorten each section delimiter to 12 characters while preserving every section boundary."
+    elif shorten:
+        description = f"Prompt contains repeated text and long structural section delimiters on {len(ordered) + len(shorten)} lines"
+        advice = (
+            "Remove repeated text only within the same section after reviewing the context; "
+            "shorten structural section delimiters to 12 characters without removing any section boundary."
+        )
+    else:
+        description = f"Prompt contains repeated instructions or decorative text on {len(ordered)} lines"
+        advice = "Keep one copy within the same section after reviewing the context."
+    extra: dict[str, Any] = {"first_occurrence_lines": sorted({i + 1 for i in first_lines})[:50]}
+    if shorten:
+        extra["recommendation"] = "shorten-structural-delimiters" if not ordered else "remove-duplicates-and-shorten-delimiters"
+        extra["shorten_lines"] = [i + 1 for i in shorten][:50]
+    # Preserve structural delimiters in the document; only fully removed text is excluded downstream.
     return [
         _finding(
-            "OPT029", rel, ordered, saved,
-            _char_count([doc.lines[i] for i in ordered]),
-            f"Prompt contains repeated instructions or decorative text on {len(ordered)} lines",
-            "Keep one copy within the same section after reviewing the context.",
-            extra={"first_occurrence_lines": sorted({i + 1 for i in first_lines})[:50]},
+            "OPT029", rel, sorted(ordered + shorten), saved, chars,
+            description, advice, extra=extra,
         )
     ], removed
 
 
+def _reproduced_standard(text: str) -> bool:
+    head = "\n".join(text.lstrip("\ufeff").splitlines()[:12])
+    return bool(
+        re.search(r"(?im)^\s*(?:request for comments|rfc)\s*:\s*\d+\b", head)
+        or re.search(r"(?im)^.*\b(?:network working group|internet engineering task force)\b.*$", head)
+        and re.search(r"(?im)^\s*(?:internet-draft|request for comments|rfc)\b", head)
+        or re.search(r"(?im)^\s*(?:international standard|iso/iec\s+\d+|ecma-\d+|w3c recommendation)\b", head)
+    )
+
+
+def _aligned_columns(doc: _Doc) -> set[int]:
+    protected: set[int] = set()
+    columns: list[tuple[int, int, int]] = []
+
+    def aligned(a: tuple[int, int, int], b: tuple[int, int, int]) -> bool:
+        return abs(a[1] - b[1]) <= 3 or abs(a[2] - b[2]) <= 3
+
+    def finish() -> None:
+        if len(columns) >= 3:
+            protected.update(i for i, _, _ in columns)
+        elif len(columns) == 2:
+            protected.update(i for i, _, _ in columns)
+
+    for i, line in enumerate(doc.lines):
+        body = line.rstrip(" \t")
+        m = re.fullmatch(r" {0,3}(\S(?:.*?\S)?)(?:[ \t]{3,})(\S.*)", body)
+        current = None
+        if m and doc.kinds[i] == "prose":
+            label = m.group(1)
+            second = body.find(m.group(2), len(line) - len(line.lstrip(" ")) + len(label))
+            value = m.group(2).strip()
+            # Columnar reference fields use short labels or short values rather than prose sentences.
+            columnar = (
+                not _DIRECTIVE.match(re.sub(r"^\d+\s+", "", label))
+                and (len(label.split()) <= 4 or len(value.split()) <= 4)
+                and not value.endswith((".", "!", "?"))
+                and not label.endswith((".", "!", "?"))
+            )
+            if len(label) <= 60 and second >= 0 and columnar:
+                current = (i, second, len(body.expandtabs(8)))
+        if current is not None:
+            if columns and not aligned(columns[0], current):
+                finish()
+                columns = []
+            columns.append(current)
+        else:
+            finish()
+            columns = []
+    finish()
+    return protected
+
+
 def _whitespace(doc: _Doc, rel: str, text: str) -> list[Finding]:
-    if _SPACE_EXACT.search(text):
+    if _SPACE_EXACT.search(text) or _reproduced_standard(text):
         return []
     lines = doc.lines
-    numbered = _numbered_listing_lines(lines)
+    numbered = _numbered_listing_lines(lines) | _aligned_columns(doc)
     horizontal = 0
     newlines = 0
     locations: list[int] = []
@@ -528,16 +720,94 @@ def _whitespace(doc: _Doc, rel: str, text: str) -> list[Finding]:
     ]
 
 
+_EXPECTED_DIRS = {
+    "expected_output", "expected_outputs", "expected-output", "expected-outputs",
+    "golden", "goldens", "__goldens__", "snapshot", "snapshots", "__snapshots__",
+}
+_CLIENT_FILES = {
+    "claude.md": "claude", "gemini.md": "gemini", ".cursorrules": "cursor",
+    ".windsurfrules": "windsurf", ".clinerules": "cline",
+    "copilot-instructions.md": "copilot", "agents.md": "agents",
+}
+
+
+def _independent_clients(a: str, b: str, documents: dict[str, str]) -> bool:
+    from remmap.scanners.optimization_precision import _includes
+
+    pa, pb = PurePosixPath(a), PurePosixPath(b)
+    ca, cb = _CLIENT_FILES.get(pa.name.lower()), _CLIENT_FILES.get(pb.name.lower())
+    if not ca or not cb or ca == cb:
+        return False
+    if _includes(a, b, documents.get(a, "")) or _includes(b, a, documents.get(b, "")):
+        return False
+    return True
+
+
+def _aggregate_conditional(findings: list[Finding]) -> Finding:
+    ordered = sorted(findings, key=lambda f: (f.target, f.line))
+    first = ordered[0]
+    files = sorted({f.target for f in ordered})
+    sources = sorted({
+        source for f in ordered for source in f.metadata.get("duplicated_from", [])
+    })
+    saved = sum(int(f.metadata.get("estimated_tokens_saved", 0)) for f in ordered)
+    chars = sum(int(f.metadata.get("estimated_characters_saved", 0)) for f in ordered)
+    count = sum(int(f.metadata.get("location_count", 0)) for f in ordered)
+    return make_finding(
+        "OPT032",
+        target=first.target,
+        line=first.line,
+        message=(
+            f"Independent or on-demand prompt files share instructions across {len(files)} file(s); "
+            f"estimated conditional savings ~{saved:,} tokens if these files are loaded together. "
+            "Keep standalone prompts and skills independent; consolidate only files that are loaded together."
+        ),
+        evidence=f"files={len(files)}; duplicated_lines={count}; estimated_conditional_tokens_saved={saved}",
+        metadata={
+            "pillar": "optimization",
+            "optimization_category": "context-compression",
+            "estimated_tokens_saved": saved,
+            "estimated_tokens_saved_per_turn": 0,
+            "estimated_characters_saved": chars,
+            "token_estimate_method": "deterministic-heuristic",
+            "savings_kind": "conditional",
+            "locations": list(first.metadata.get("locations", [])),
+            "location_count": int(first.metadata.get("location_count", 0)),
+            "estimated_conditional_tokens_saved": saved,
+            "estimated_monthly_savings_note": f"~{saved:,} tokens only when these files are loaded together",
+            "duplicated_from": sources[:20],
+            "co_loaded": False,
+            "aggregated": True,
+            "affected_files": files[:50],
+            "affected_file_count": len(files),
+            "aggregated_finding_count": len(ordered),
+            "duplicated_line_count": count,
+        },
+        severity=Severity.INFO,
+    )
+
+
 def scan_context_compression(
     root: Path,
     documents: dict[str, str],
+    *,
+    detailed_conditional: bool | None = None,
+    directory_scan: bool = True,
 ) -> list[Finding]:
-    """Analyze previously collected prompt documents without modifying them."""
+    """Analyze previously collected prompt documents without modifying them.
+
+    Conditional cross-file duplicates are aggregated by default. Set
+    detailed_conditional=True or REMMAP_DETAILED_OPT032=1 to report each file.
+    """
     findings: list[Finding] = []
     docs: dict[str, _Doc] = {}
     active: dict[str, list[_Unit]] = {}
 
     for rel in sorted(documents):
+        if directory_scan and any(
+            part.lower() in _EXPECTED_DIRS for part in PurePosixPath(rel.replace("\\", "/")).parts[:-1]
+        ):
+            continue
         text = documents[rel]
         doc = _parse(text)
         docs[rel] = doc
@@ -569,6 +839,7 @@ def scan_context_compression(
                 (source, previous)
                 for source, previous in index.get(unit.key, [])
                 if source != rel and bundles[source] == bundles[rel]
+                and not _independent_clients(source, rel, documents)
                 and (not links or links == _relative_links(source, previous))
             ]
             if not candidates:
@@ -614,5 +885,15 @@ def scan_context_compression(
                 index[unit.key].append((rel, unit))
                 local_keys.add(unit.key)
 
+    if detailed_conditional is None:
+        detailed_conditional = os.environ.get("REMMAP_DETAILED_OPT032", "").strip().lower() in {"1", "true", "yes", "on"}
+    if not detailed_conditional:
+        conditional_findings = [
+            f for f in findings if f.rule_id == "OPT032" and f.metadata.get("savings_kind") == "conditional"
+        ]
+        if conditional_findings:
+            conditional_ids = {id(f) for f in conditional_findings}
+            findings = [f for f in findings if id(f) not in conditional_ids]
+            findings.append(_aggregate_conditional(conditional_findings))
     findings.sort(key=lambda f: (f.target, f.line, f.rule_id))
     return findings

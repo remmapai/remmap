@@ -50,7 +50,7 @@
     "name": "combined",
     "documents": {
       "AGENTS.md": "Always validate every uploaded document before processing its contents.\n\nAlways validate every uploaded document before processing its contents.\n\n[INFO] Processed document batch 1 and stored the resulting records in the archive\n[INFO] Processed document batch 2 and stored the resulting records in the archive\n[INFO] Processed document batch 3 and stored the resulting records in the archive\n[INFO] Processed document batch 4 and stored the resulting records in the archive\n[INFO] Processed document batch 5 and stored the resulting records in the archive\n[INFO] Processed document batch 6 and stored the resulting records in the archive\n[INFO] Processed document batch 7 and stored the resulting records in the archive\n[INFO] Processed document batch 8 and stored the resulting records in the archive\n[INFO] Processed document batch 9 and stored the resulting records in the archive\n[INFO] Processed document batch 10 and stored the resulting records in the archive\n[INFO] Processed document batch 11 and stored the resulting records in the archive\n[INFO] Processed document batch 12 and stored the resulting records in the archive\n\nReturn the final answer as a concise numbered list of recommendations.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nNever include private customer information in a generated summary.\n",
-      "CLAUDE.md": "Return the final answer as a concise numbered list of recommendations.\n"
+      "CLAUDE.md": "@AGENTS.md\n\nReturn the final answer as a concise numbered list of recommendations.\n"
     },
     "expected": [
       "OPT029",

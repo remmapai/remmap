@@ -67,7 +67,7 @@ def test_opt032_finds_later_source_with_same_link_target():
     documents = {
         "a/AGENTS.md": instruction,
         "b/AGENTS.md": instruction,
-        "b/CLAUDE.md": instruction,
+        "b/CLAUDE.md": "@AGENTS.md\n\n" + instruction,
     }
     found = [f for f in scan_context_compression(Path("."), documents) if f.rule_id == "OPT032"]
     assert [(f.target, f.metadata["duplicated_from"]) for f in found] == [("b/CLAUDE.md", ["b/AGENTS.md"])]
