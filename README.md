@@ -275,6 +275,12 @@ Run `remmap scan . --modules memory --fail-on high` to audit local memory and re
 | MEM006 | Shared Memory Has No Isolation Boundary | Partition memory by user or tenant and enforce that boundary on every read and write. |
 | MEM007 | Retrieved Content Persisted Without Review | Review retrieved content before persisting it, or place unreviewed content in quarantine. |
 
+### Runtime response actions
+
+Use opt-in [runtime response actions](docs/RUNTIME-RESPONSE-ACTIONS.md) to require approval for selected tools, stop a session after repeated failures or excessive calls, or halt all tool calls with a kill switch.
+Run `remmap scan . --modules response-actions` to check agent configurations for missing controls with GRD011-GRD013.
+This module is excluded from default scans and preset profiles.
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

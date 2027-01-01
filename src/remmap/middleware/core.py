@@ -47,6 +47,45 @@ def _masking_evaluation(phase: str) -> Callable[[Any], Any]:
     return decorate
 
 
+def _response_evaluation(phase: str) -> Callable[[Any], Any]:
+    def decorate(fn: Any) -> Any:
+        @functools.wraps(fn)
+        def wrapped(self: Any, *args: Any, **kwargs: Any) -> Decision:
+            if self.policy.response_actions is None:
+                result: Decision = fn(self, *args, **kwargs)
+                return result
+            from remmap.middleware.response_actions import response_evaluation
+            handler = getattr(fn, "_remmap_response_handler", None)
+            if handler is None:
+                handler = response_evaluation(phase)(fn)
+                fn._remmap_response_handler = handler
+            decision: Decision = handler(self, *args, **kwargs)
+            return decision
+        return wrapped
+    return decorate
+
+
+def _response_execution(fn: Any) -> Any:
+    if inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        async def async_wrapped(self: Any, *args: Any, **kwargs: Any) -> Any:
+            if self.policy.response_actions is None:
+                return await fn(self, *args, **kwargs)
+            from remmap.middleware.response_actions import scoped_invocation
+            with scoped_invocation(self):
+                return await fn(self, *args, **kwargs)
+        return async_wrapped
+
+    @functools.wraps(fn)
+    def sync_wrapped(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if self.policy.response_actions is None:
+            return fn(self, *args, **kwargs)
+        from remmap.middleware.response_actions import scoped_invocation
+        with scoped_invocation(self):
+            return fn(self, *args, **kwargs)
+    return sync_wrapped
+
+
 F = TypeVar("F", bound=Callable[..., Any])
 
 _SEV_RANK: dict[str, int] = {
@@ -138,7 +177,11 @@ class ToolGuard:
         sinks: list[AuditSink] | None = None,
         framework: str = "generic",
         server_name: str | None = None,
+        approval_hook: Callable[[Any], Any] | None = None,
     ) -> None:
+        if approval_hook is not None and not callable(approval_hook):
+            raise TypeError("approval_hook must be callable")
+        self._approval_hook = approval_hook
         self.policy: GuardPolicy = _resolve_guard_policy(policy)
         self.framework: str = framework
         self.server_name: str | None = server_name
@@ -156,6 +199,24 @@ class ToolGuard:
     def add_sink(self, sink: AuditSink) -> None:
         self.sinks.append(sink)
 
+    def session(self, session_id: str) -> Any:
+        """Use an independent response-action session within this context."""
+        from remmap.middleware.response_actions import session_scope
+        return session_scope(self, session_id)
+
+    def circuit_status(self) -> dict[str, dict[str, Any]]:
+        """Return response-action circuit breaker state for each session."""
+        from remmap.middleware.response_actions import controller
+        ctl = controller(self)
+        return ctl.status() if ctl is not None else {}
+
+    def reset_circuit(self, session_id: str = "default") -> None:
+        """Reset one session's counters. This does not clear an active kill switch."""
+        from remmap.middleware.response_actions import controller
+        ctl = controller(self)
+        if ctl is not None:
+            ctl.reset(session_id)
+
     def _emit(
         self,
         decision: Decision,
@@ -168,6 +229,13 @@ class ToolGuard:
     ) -> None:
         if not self.sinks:
             return
+        if self.policy.response_actions is not None:
+            from remmap.middleware.response_actions import capture_event
+            if capture_event(self, (decision,), {
+                "tool_name": tool_name, "phase": phase, "framework": framework,
+                "server_name": server_name, "metadata": metadata,
+            }):
+                return
         if self.policy.sensitive_data_action == "mask":
             decision = self._sanitize_decision(decision)
             masker = self._new_masker()
@@ -370,6 +438,7 @@ class ToolGuard:
         new_kwargs = {key: masker.mask(value, key) for key, value in kwargs.items()}
         return tuple(new_args), new_kwargs
 
+    @_response_evaluation("input")
     @_masking_evaluation("input")
     def evaluate_input(
         self,
@@ -576,6 +645,7 @@ class ToolGuard:
         self._emit(dec, tool_name=name, phase="input", framework=fw, server_name=srv, metadata=meta)
         return dec
 
+    @_response_evaluation("output")
     @_masking_evaluation("output")
     def evaluate_output(
         self,
@@ -628,6 +698,7 @@ class ToolGuard:
         self._emit(dec, tool_name=name, phase="output", framework=fw, server_name=srv, metadata=meta)
         return dec
 
+    @_response_execution
     def call(
         self,
         tool_name: str,
@@ -651,7 +722,20 @@ class ToolGuard:
 
         if self.policy.sensitive_data_action == "mask" and "input" in self.policy.sensitive_data_directions:
             args, kwargs = self._masked_arguments(tool_name, func, args, kwargs, framework)
-        result = func(*args, **kwargs)
+        if self.policy.response_actions is None:
+            result = func(*args, **kwargs)
+        else:
+            from remmap.middleware.response_actions import controller
+            ctl = controller(self)
+            assert ctl is not None
+            ctl.before_execution(tool_name, server_name, framework)
+            try:
+                result = func(*args, **kwargs)
+            except Exception:
+                ctl.execution_failure()
+                raise
+            if (framework or self.framework) == "mcp" and isinstance(result, dict) and result.get("isError") is True:
+                ctl.execution_failure()
 
         out_dec = self.evaluate_output(
             tool_name,
@@ -665,6 +749,7 @@ class ToolGuard:
             return self._new_masker().mask(result)
         return result
 
+    @_response_execution
     async def acall(
         self,
         tool_name: str,
@@ -677,20 +762,51 @@ class ToolGuard:
     ) -> Any:
         """Asynchronously guard and execute an async or sync tool callable."""
         inspect_args = arguments if arguments is not None else _bind_arguments(func, args, kwargs)
-        in_dec = self.evaluate_input(
-            tool_name,
-            inspect_args,
-            server_name=server_name,
-            framework=framework,
-        )
+        if self.policy.response_actions is not None and self._approval_hook is not None:
+            from remmap.middleware.response_actions import evaluate_input_async
+            in_dec = await evaluate_input_async(
+                self, tool_name, inspect_args, server_name=server_name, framework=framework,
+            )
+        else:
+            in_dec = self.evaluate_input(
+                tool_name,
+                inspect_args,
+                server_name=server_name,
+                framework=framework,
+            )
         if in_dec.verdict == "deny":
             raise GuardViolation(in_dec, tool_name=tool_name, phase="input")
 
         if self.policy.sensitive_data_action == "mask" and "input" in self.policy.sensitive_data_directions:
             args, kwargs = self._masked_arguments(tool_name, func, args, kwargs, framework)
-        result = func(*args, **kwargs)
+        if self.policy.response_actions is None:
+            result = func(*args, **kwargs)
+        else:
+            from remmap.middleware.response_actions import controller
+            ctl = controller(self)
+            assert ctl is not None
+            ctl.before_execution(tool_name, server_name, framework)
+            try:
+                result = func(*args, **kwargs)
+            except Exception:
+                ctl.execution_failure()
+                raise
+            if (framework or self.framework) == "mcp" and isinstance(result, dict) and result.get("isError") is True:
+                ctl.execution_failure()
         if inspect.isawaitable(result):
-            result = await result
+            if self.policy.response_actions is None:
+                result = await result
+            else:
+                from remmap.middleware.response_actions import controller
+                ctl = controller(self)
+                assert ctl is not None
+                try:
+                    result = await result
+                except Exception:
+                    ctl.execution_failure()
+                    raise
+                if (framework or self.framework) == "mcp" and isinstance(result, dict) and result.get("isError") is True:
+                    ctl.execution_failure()
 
         out_dec = self.evaluate_output(
             tool_name,

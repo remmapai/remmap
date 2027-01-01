@@ -83,6 +83,7 @@ class GuardPolicy:
     sensitive_data_directions: tuple[str, ...] = ("input", "output")
     sensitive_data_categories: tuple[str, ...] = _MASK_CATEGORIES
     sensitive_fields: tuple[str, ...] = ()
+    response_actions: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         self.mode = normalize_mode(self.mode)
@@ -105,6 +106,9 @@ class GuardPolicy:
         }:
             raise ValueError("sensitive_data_directions must contain 'input' or 'output'")
         Masker(self.sensitive_data_categories, self.sensitive_fields)
+        if self.response_actions is not None:
+            from remmap.middleware.response_actions import normalize_response_actions
+            self.response_actions = normalize_response_actions(self.response_actions)
 
     @property
     def is_enforce(self) -> bool:
@@ -170,7 +174,7 @@ class GuardPolicy:
             "check_dangerous_commands", "fail_on", "on_error",
             "ignore_rules", "max_arg_chars", "log_file", "log_format",
             "sensitive_data_action", "sensitive_data_directions",
-            "sensitive_data_categories", "sensitive_fields",
+            "sensitive_data_categories", "sensitive_fields", "response_actions",
         }
         filtered = {k: v for k, v in raw.items() if k in allowed_keys}
         if "blocked_schemes" in filtered and isinstance(filtered["blocked_schemes"], list):

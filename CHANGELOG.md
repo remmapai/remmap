@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Runtime response actions (GRD011-GRD013)**: opt-in ToolGuard and stdio MCP proxy controls add per-call approval hooks, per-session circuit breakers for denied or failed calls and call-rate limits, and file or environment kill switches. The opt-in `response-actions` module reports agent configurations that grant destructive tools without these controls.
 - **Memory and RAG store audits (MEM001-MEM007)**: opt-in `memory` module audits local JSON, JSONL, Markdown memory files, and vector store export metadata for instruction-like content, missing provenance, unverified or stale entries, unbounded retention, unscoped sharing, and unreviewed retrieval writeback. It also checks Python code for direct retrieval writeback. Enable with `remmap scan . --modules memory`.
 - **Agent payment authorization (PAY001-PAY006)**: audits MCP configurations, agent and skill definitions, and Python, JavaScript, and TypeScript code for missing spending limits, automatic payment approval, exposed signing secrets, unpinned recipients, and missing network or asset restrictions; also identifies repeated identical paid calls in recorded traces. Run with `remmap scan . --only agent_payments`, or include it in the ai-security module.
 - **Local stdio MCP proxy**: opt-in `remmap middleware proxy` wraps a local MCP server command and applies a JSON GuardPolicy to tool listing and calls, with filtering, masking, and local audit logs.

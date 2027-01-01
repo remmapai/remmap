@@ -174,6 +174,9 @@ def load_proxy_policy(
         elif name == "max_arg_chars":
             if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                 raise ValueError("max_arg_chars must be a positive integer.")
+        elif name == "response_actions":
+            from remmap.middleware.response_actions import normalize_response_actions
+            normalize_response_actions(value)
         elif name == "log_file":
             if value is not None and (not isinstance(value, str) or not value.strip()):
                 raise ValueError("log_file must be a nonempty path or null.")
@@ -208,15 +211,67 @@ def load_proxy_policy(
     return policy
 
 
+def _response_proxy(direction: str) -> Any:
+    def decorate(fn: Any) -> Any:
+        import functools
+
+        @functools.wraps(fn)
+        def wrapped(self: Any, msg: dict[str, Any]) -> Any:
+            if self.policy.response_actions is None:
+                return fn(self, msg)
+            from remmap.middleware.response_actions import controller, scoped_invocation
+
+            method = ""
+            if isinstance(msg, dict):
+                if direction == "client":
+                    if "id" in msg:
+                        method = msg.get("method", "")
+                elif "method" not in msg:
+                    try:
+                        method = self.pending.get(_key(msg.get("id")), ("", ""))[0]
+                    except (ValueError, TypeError, KeyError):
+                        method = ""
+            with scoped_invocation(self.guard, ignored=method != "tools/call") as inv:
+                result = fn(self, msg)
+                ctl = controller(self.guard)
+                if ctl is not None and inv is not None and method == "tools/call" and not inv.halted:
+                    failed = False
+                    if direction == "client":
+                        forwarded, immediate = result
+                        failed = forwarded is None and immediate is not None
+                    else:
+                        response = result if isinstance(result, dict) else {}
+                        value = msg.get("result")
+                        failed = (
+                            "error" in msg
+                            or "error" in response
+                            or (isinstance(value, dict) and value.get("isError") is True)
+                        )
+                    if failed:
+                        ctl.execution_failure()
+                return result
+        return wrapped
+    return decorate
+
+
 class MCPToolProxy:
     """Transform individual MCP messages and correlate responses with requests."""
 
-    def __init__(self, policy: GuardPolicy, server_name: str = "default") -> None:
+    def __init__(
+        self,
+        policy: GuardPolicy,
+        server_name: str = "default",
+        *,
+        approval_hook: Any = None,
+    ) -> None:
         self.policy = policy
         self.server_name = server_name
-        self.guard = ToolGuard(policy, framework="mcp", server_name=server_name)
+        self.guard = ToolGuard(
+            policy, framework="mcp", server_name=server_name, approval_hook=approval_hook
+        )
         permission_policy = dataclasses.replace(
             policy,
+            response_actions=None,
             block_ssrf=False,
             check_secrets_input=False,
             check_secrets_output=False,
@@ -236,6 +291,7 @@ class MCPToolProxy:
     def check_server(self) -> bool:
         policy = dataclasses.replace(
             self.policy,
+            response_actions=None,
             allow_tools=[],
             deny_tools=[],
             log_file=None,
@@ -263,6 +319,7 @@ class MCPToolProxy:
             ).mask(value)
         return value
 
+    @_response_proxy("client")
     def client(
         self, msg: dict[str, Any]
     ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -347,6 +404,7 @@ class MCPToolProxy:
                             return True
         return False
 
+    @_response_proxy("server")
     def server(self, msg: dict[str, Any]) -> dict[str, Any] | None:
         _validate(msg)
         if "method" in msg:
@@ -555,6 +613,7 @@ def run_stdio_proxy(
     client_out: Any = None,
     max_message_bytes: int = MAX_MESSAGE_BYTES,
     shutdown_timeout: float = 5.0,
+    approval_hook: Any = None,
 ) -> int:
     """Run a local server command directly, without a shell or listening socket."""
     if not command:
@@ -563,7 +622,11 @@ def run_stdio_proxy(
             file=sys.stderr,
         )
         return 2
-    proxy = MCPToolProxy(policy, server_name)
+    proxy = (
+        MCPToolProxy(policy, server_name)
+        if approval_hook is None
+        else MCPToolProxy(policy, server_name, approval_hook=approval_hook)
+    )
     if not proxy.check_server():
         print(
             "remmap middleware proxy: server launch blocked by policy.", file=sys.stderr
@@ -737,6 +800,19 @@ def add_parser(sub: Any) -> None:
         help="Local audit log path; overrides the policy log_file.",
     )
     parser.add_argument(
+        "--approval-command",
+        default=None,
+        metavar="EXECUTABLE",
+        help="Local executable that reads an approval request as JSON and prints true to approve.",
+    )
+    parser.add_argument(
+        "--approval-arg",
+        action="append",
+        default=[],
+        metavar="ARG",
+        help="Argument for the approval executable; repeat for multiple arguments.",
+    )
+    parser.add_argument(
         "server_command",
         nargs=argparse.REMAINDER,
         help="Server command and its arguments after '--'.",
@@ -766,4 +842,19 @@ def run(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
+    approval_command = getattr(args, "approval_command", None)
+    approval_args = getattr(args, "approval_arg", None) or []
+    if approval_args and not approval_command:
+        print("remmap middleware proxy: --approval-arg requires --approval-command.", file=sys.stderr)
+        return 2
+    if approval_command:
+        from remmap.middleware.response_actions import command_approval_hook
+        try:
+            hook = command_approval_hook([approval_command, *approval_args])
+        except ValueError:
+            print("remmap middleware proxy: invalid approval command.", file=sys.stderr)
+            return 2
+        return run_stdio_proxy(
+            command[1:], policy, server_name=args.server_name, approval_hook=hook
+        )
     return run_stdio_proxy(command[1:], policy, server_name=args.server_name)

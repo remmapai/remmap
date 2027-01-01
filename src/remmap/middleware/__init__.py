@@ -24,6 +24,7 @@ from remmap.middleware.policy import (
     scan_prompt_injection,
     scan_secrets,
 )
+from remmap.middleware.response_actions import ApprovalRequest
 from remmap.middleware.sinks import (
     AuditEvent,
     AuditSink,
@@ -35,6 +36,7 @@ from remmap.middleware.sinks import (
 )
 
 __all__ = [
+    "ApprovalRequest",
     "AuditEvent",
     "AuditSink",
     "CallbackAuditSink",

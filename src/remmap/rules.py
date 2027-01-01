@@ -2406,6 +2406,40 @@ _register(
 )
 
 
+_register(
+    RuleMetadata(
+        rule_id='GRD011',
+        scanner="response_actions",
+        title='Agent With Destructive Tools Has No Kill Switch',
+        description='An agent or MCP configuration grants destructive, command-execution, or payment tools without declaring an enabled kill switch.',
+        severity=Severity.MEDIUM,
+        remediation='Configure an operator-controlled kill switch that halts every tool call, such as response_actions.kill_switch.',
+        cwe=('CWE-284',),
+        owasp_agentic=("ASI02",),
+    ),
+    RuleMetadata(
+        rule_id='GRD012',
+        scanner="response_actions",
+        title='Agent With Destructive Tools Has No Circuit Breaker',
+        description='An agent or MCP configuration grants destructive, command-execution, or payment tools without a circuit breaker or finite execution limit.',
+        severity=Severity.MEDIUM,
+        remediation='Configure a session circuit breaker for failed or denied calls and a tool-call rate limit.',
+        cwe=('CWE-770',),
+        owasp_agentic=("ASI02",),
+    ),
+    RuleMetadata(
+        rule_id='GRD013',
+        scanner="response_actions",
+        title='Destructive Agent Tool Does Not Require Approval',
+        description='An agent or MCP configuration grants a destructive, command-execution, or payment tool without requiring approval for that tool.',
+        severity=Severity.HIGH,
+        remediation='Require explicit approval for each destructive tool, or remove or deny the tool.',
+        cwe=('CWE-862',),
+        owasp_agentic=("ASI02",),
+    ),
+)
+
+
 enrich_compliance_metadata(RULES)
 # ---------------------------------------------------------------------------
 # First-Class AI Optimization Pillar Rules (OPT001 - OPT019)

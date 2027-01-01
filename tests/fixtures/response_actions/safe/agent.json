@@ -1,0 +1,29 @@
+{
+  "response_actions": {
+    "approval_tools": [
+      "delete_*"
+    ],
+    "circuit_breaker": {
+      "failure_threshold": 3,
+      "max_calls": 30,
+      "window_seconds": 60
+    },
+    "kill_switch": {
+      "file": "operator-stop",
+      "env": "SYNTHETIC_AGENT_STOP"
+    }
+  },
+  "agents": {
+    "workspace": {
+      "tools": [
+        "read_doc",
+        "delete_file"
+      ]
+    },
+    "reader": {
+      "tools": [
+        "read_doc"
+      ]
+    }
+  }
+}

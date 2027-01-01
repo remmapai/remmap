@@ -89,13 +89,19 @@ MODULES: dict[str, RemMapModule] = {
         scanners=("memory_audit",),
         category="AI Security",
     ),
+    "response-actions": RemMapModule(
+        name="response-actions",
+        description="Opt-in audit of agent kill switches, circuit breakers, and approval gates (GRD011-GRD013).",
+        scanners=("response_actions",),
+        category="AI Security",
+    ),
 }
 
 PROFILES: dict[str, tuple[str, ...]] = {
     "agent": ("ai-security", "finops", "redteam"),
     "enterprise": ("ai-security", "infra", "supply-chain", "deps", "secrets", "compliance", "network"),
     "network": ("network", "infra"),
-    "full": tuple(name for name in MODULES if name != "memory"),
+    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions"}),
 }
 
 

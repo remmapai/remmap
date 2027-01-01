@@ -1,0 +1,11 @@
+{
+  "agents": {
+    "workspace": {
+      "tools": [
+        "read_doc",
+        "delete_file"
+      ],
+      "description": "synthetic-private-marker"
+    }
+  }
+}
