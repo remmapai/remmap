@@ -44,7 +44,7 @@ def scan_k8s_iac(target: str | Path) -> ScanResult:
         # DCK001-DCK010 are superseded by CTR001-CTR024 in the container scanner.
         if rid.startswith("DCK") or rid not in RULES:
             continue
-        fpath = str(item.get("file", ""))
+        fpath = str(item.get("file") or item.get("path") or "")
         t = rel_target(Path(fpath), root) if fpath and Path(fpath).exists() else fpath
         result.findings.append(
             make_finding(

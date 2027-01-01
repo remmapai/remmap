@@ -8,6 +8,9 @@
 - **Plugin bundle scanner (PLG001-PLG003)**: reviews Cursor, Claude Code, Codex, and Antigravity plugin bundles as one trust unit, flagging risky hook commands, unpinned or plaintext plugin MCP servers, and components that escape the bundle or conflict with bundled skills. The scanner belongs to the ai-security module.
 
 ### Fixed
+- **Compose port bindings (CTR019)**: recognizes loopback bindings when host ports use interpolation, while retaining findings for ports published on all interfaces.
+- **Infrastructure finding paths**: Kubernetes, Terraform, and other infrastructure findings, including configuration parse errors, identify the originating file.
+- **Skill reference checks (SKL036)**: ignores inline references to files whose existence the agent checks and files that a named skill sets up, while retaining explicit Markdown links.
 - **Skill reference checks (SKL036)**: ignores output and state files that a skill, its hooks, or the agent append to or create at runtime, while still reporting missing bundled resources.
 - **GitHub Action documentation**: README workflow examples pin the v0.28.4 release commit, which supports the `pr-comment` input.
 - **Standalone binary builds**: both macOS architectures are built on a single Intel macOS runner, with an automatic fallback to another Intel runner when GitHub cannot allocate a runner.

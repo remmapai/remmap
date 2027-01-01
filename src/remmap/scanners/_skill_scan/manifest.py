@@ -438,6 +438,44 @@ def _reference_is_optional(text_lines: list[str], line_no: int) -> bool:
 _INLINE_BUNDLE_QUOTE = chr(96)
 
 
+_INLINE_FILE_RE = r"`[^`\n]+`"
+_INLINE_FILE_LIST_RE = (
+    _INLINE_FILE_RE
+    + r"(?:\s*(?:,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+)" + _INLINE_FILE_RE + r")*"
+)
+_EXISTENCE_CHECK_RES = (
+    re.compile(
+        r"\b(?:check|verify|see|determine|confirm)\s+(?:whether|if)\s+(?:the\s+files?\s+)?"
+        r"(?P<list>" + _INLINE_FILE_LIST_RE + r")"
+        r"\s+(?:already\s+)?(?:exists?|is\s+present|are\s+present)\b", re.I,
+    ),
+    re.compile(
+        r"\b(?:check|look)\s+for\s+(?:an?\s+|the\s+)?existing\s+"
+        r"(?:[a-z][a-z-]*(?:\s+|:\s*)){0,2}:?\s*(?P<list>" + _INLINE_FILE_LIST_RE + r")", re.I,
+    ),
+    re.compile(
+        r"^\s*(?:(?:[-*+]|\d+[.)])\s+)?"
+        r"(?:\*\*`|\*\*|__|`)[A-Za-z0-9][A-Za-z0-9_.-]*(?:`\*\*|\*\*|__|`)"
+        r"\s*(?:[—–:-]+)\s*(?:sets\s+up|initializes|initialises|creates)\s+"
+        r"(?:the\s+|a\s+|an\s+)?(?:(?:foundational|initial|local|runtime|default)\s+)?"
+        r"(?P<list>" + _INLINE_FILE_RE + r")", re.I,
+    ),
+)
+
+
+def _reference_is_existence_check_or_setup(line: str, rel: str) -> bool:
+    """Inline files checked for existence or initialized by a named skill."""
+    for pattern in _EXISTENCE_CHECK_RES:
+        for match in pattern.finditer(line):
+            for item in re.findall(_INLINE_FILE_RE, match.group("list")):
+                value = item[1:-1]
+                if value.startswith("./"):
+                    value = value[2:]
+                if value == rel:
+                    return True
+    return False
+
+
 def _reference_is_external_or_output(lines: list[str], line_no: int, rel: str, skill_dir: Path, bases: list[Path]) -> bool:
     if not (0 < line_no <= len(lines)):
         return False
@@ -484,6 +522,9 @@ def _reference_is_external_or_output(lines: list[str], line_no: int, rel: str, s
         quoted + r"\s+(?:state|log|output|scratch|scratchpad|journal|history)\s+file\b",
         line, re.I,
     ) and re.search(r"\b(?:creat|writ|generat|append|maintain|updat)\w*\b", line, re.I):
+        return True
+
+    if not _explicit_skill_link(line, rel) and _reference_is_existence_check_or_setup(line, rel):
         return True
 
     # A monorepo skill may describe paths relative to one named workspace package.

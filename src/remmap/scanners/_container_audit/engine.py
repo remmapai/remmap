@@ -578,6 +578,54 @@ def audit_dockerfile(text: str, file_path: str) -> list[Finding]:
     return [f for f in findings if f.rule_id not in ignores.get(f.line, set())]
 
 
+def _split_compose_port(spec: str) -> list[str] | None:
+    """Split a short port mapping without splitting Compose interpolation."""
+    parts: list[str] = []
+    current: list[str] = []
+    depth = 0
+    bracket = False
+    i = 0
+    while i < len(spec):
+        ch = spec[i]
+        if spec.startswith("${", i):
+            depth += 1
+            current.append("${")
+            i += 2
+            continue
+        if depth:
+            if ch == "}":
+                depth -= 1
+            current.append(ch)
+        elif ch == "[":
+            bracket = True
+            current.append(ch)
+        elif ch == "]":
+            bracket = False
+            current.append(ch)
+        elif ch == ":" and not bracket:
+            parts.append("".join(current).strip())
+            current = []
+        elif ch == "/" and not bracket:
+            if spec[i + 1:].lower() not in {"tcp", "udp", "sctp"}:
+                return None
+            break
+        else:
+            current.append(ch)
+        i += 1
+    if depth or bracket:
+        return None
+    parts.append("".join(current).strip())
+    return parts
+
+
+def _compose_container_port(value: str) -> int | None:
+    default = re.fullmatch(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?-([0-9]+)(?:-[0-9]+)?\}", value)
+    if default:
+        return int(default.group(1))
+    first = value.split("-", 1)[0]
+    return int(first) if first.isdigit() else None
+
+
 def _extract_port_num(port_spec: Any) -> tuple[int | None, str | None]:
     if isinstance(port_spec, int):
         return port_spec, None
@@ -587,8 +635,23 @@ def _extract_port_num(port_spec: Any) -> tuple[int | None, str | None]:
         try:
             return int(target) if target is not None else None, str(host_ip) if host_ip else None
         except (ValueError, TypeError):
-            return None, None
+            return None, str(host_ip) if host_ip else None
     s = str(port_spec).strip().strip('"').strip("'")
+    if "${" in s:
+        parsed = _split_compose_port(s)
+        if parsed is not None:
+            if len(parsed) == 3:
+                bind_ip, _host_p, cont_p = parsed
+                if bind_ip.startswith("[") and bind_ip.endswith("]"):
+                    bind_ip = bind_ip[1:-1]
+                # A variable bind address can still resolve to all interfaces.
+                if "$" in bind_ip:
+                    return _compose_container_port(cont_p), None
+                return _compose_container_port(cont_p), bind_ip or None
+            if len(parsed) == 2:
+                return _compose_container_port(parsed[1]), None
+            if len(parsed) == 1:
+                return _compose_container_port(parsed[0]), None
     s_no_proto = s.split("/", 1)[0]
     parts = s_no_proto.split(":")
     if len(parts) == 3:
