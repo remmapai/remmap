@@ -80,6 +80,14 @@ _SKIP_INTEGRITY_DIRS = {
 }
 
 
+# Lowercase currency placeholders in report templates are not environment variables.
+# Keep this case-sensitive so actual uppercase environment variables remain detectable.
+_CURRENCY_TEMPLATE_RE = re.compile(
+    r"\[\$(?:range|amount|value|cost|price|estimate|dollars|money|savings|loss|impact|budget)"
+    r"(?:\s+(?:or|/|-)\s+[a-z][a-z /-]{0,60})?\]"
+)
+
+
 def extract_markdown_capabilities(text: str, path: str, *, kind: str = "skill") -> list[CapabilityHit]:
     """Extract capability hints from markdown, manifest, or MCP files."""
     hits: list[CapabilityHit] = []
@@ -87,7 +95,20 @@ def extract_markdown_capabilities(text: str, path: str, *, kind: str = "skill") 
         hits.append(CapabilityHit("mcp_tools", path, 1, "mcp configuration"))
     for idx, line in enumerate(text.splitlines(), start=1):
         for cap, pat in _MD_CAP_PATTERNS.items():
-            if pat.search(line):
+            if cap == "env_secrets":
+                placeholders = [m.span() for m in _CURRENCY_TEMPLATE_RE.finditer(line)]
+                match = next(
+                    (
+                        m for m in pat.finditer(line)
+                        if not any(start < m.start() and m.end() <= end - 1 for start, end in placeholders)
+                    ),
+                    None,
+                )
+                if match:
+                    hits.append(
+                        CapabilityHit(cap, path, idx, line.strip()[:80], matched=match.group(0)[:100])
+                    )
+            elif pat.search(line):
                 hits.append(CapabilityHit(cap, path, idx, line.strip()[:80]))
     return hits
 
@@ -227,10 +248,18 @@ def synthesize_capability_manifest(
                     evidence_path = Path(evidence_path).relative_to(Path(skill_md_path).parent).as_posix()
                 except ValueError:
                     evidence_path = Path(evidence_path).name
+            message = (
+                f"Undeclared high-risk capability '{cap}' detected in {evidence_path}:{ev['line']} "
+                "(not declared in SKILL.md)."
+            )
+            if cap == "env_secrets":
+                matched = str(ev.get("matched") or ev.get("detail") or "").strip()
+                if matched:
+                    message += f" Matched capability: '{matched[:120]}'."
             findings.append(
                 make_finding(
                     "SKL035",
-                    f"Undeclared high-risk capability '{cap}' detected in {evidence_path}:{ev['line']} (not declared in SKILL.md).",
+                    message,
                     skill_md_path,
                     line=1,
                     resource=cap,
@@ -869,6 +898,65 @@ def _consumer_workspace_template(lines: list[str], line_no: int, rel: str, bases
     return None
 
 
+def _cross_skill_suggestions(skill_dir: Path, rel: str, bases: list[Path]) -> list[str]:
+    # Suggest directory-based skills without treating a missing reference as valid.
+    import os
+    from pathlib import PurePosixPath
+
+    normalized = rel.replace(chr(92), "/")
+    p = PurePosixPath(normalized)
+    if p.suffix.lower() != ".md" or p.is_absolute() or ".." in p.parts:
+        return []
+    stem = str(p.with_suffix(""))
+    if not stem or stem == ".":
+        return []
+    boundary = skill_dir.resolve()
+    # Stay inside the enclosing repository or skills collection.
+    stop = False
+    for base in bases:
+        if (base / ".git").exists():
+            boundary = base.resolve()
+            stop = True
+            break
+    resolved = skill_dir.resolve()
+    for parent in (resolved, *resolved.parents):
+        if parent.name == "skills":
+            if not stop or boundary in (parent, *parent.parents):
+                boundary = parent.parent
+            break
+    candidates: list[Path] = []
+    roots = list(bases)
+    for parent in (resolved, *resolved.parents):
+        if parent.name == "skills":
+            roots.insert(0, parent.parent)
+            break
+    for base in roots:
+        try:
+            b = base.resolve()
+        except OSError:
+            continue
+        if b != boundary and boundary not in b.parents:
+            continue
+        candidates.append(base / stem / "SKILL.md")
+        if not PurePosixPath(stem).parts or PurePosixPath(stem).parts[0] != "skills":
+            candidates.append(base / "skills" / stem / "SKILL.md")
+    suggestions: list[str] = []
+    for candidate in candidates:
+        try:
+            target = candidate.resolve()
+            if boundary != target and boundary not in target.parents:
+                continue
+            if target.is_file() and not candidate.is_symlink():
+                suggestion = Path(os.path.relpath(target, resolved)).as_posix()
+                if suggestion not in suggestions:
+                    suggestions.append(suggestion)
+        except (OSError, ValueError, RuntimeError):
+            continue
+        if len(suggestions) >= 3:
+            break
+    return suggestions
+
+
 def check_referenced_file_integrity(skill_dir: Path, skill_md_path: Path, skill_text: str) -> list[Finding]:
     """Verify SKILL.md local references exist (SKL036) and flag unreferenced/hidden scripts (SKL037)."""
     findings: list[Finding] = []
@@ -914,10 +1002,14 @@ def check_referenced_file_integrity(skill_dir: Path, skill_md_path: Path, skill_
         ):
             continue
         if not found:
+            message = f"Referenced local file '{rel}' in SKILL.md does not exist."
+            suggestions = _cross_skill_suggestions(skill_dir, rel, bases)
+            if suggestions:
+                message += " Did you mean " + " or ".join(f"'{s}'" for s in suggestions) + "?"
             findings.append(
                 make_finding(
                     "SKL036",
-                    f"Referenced local file '{rel}' in SKILL.md does not exist.",
+                    message,
                     str(skill_md_path),
                     line=line_no,
                     resource=rel,

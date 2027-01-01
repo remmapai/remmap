@@ -11,6 +11,12 @@
 - **Plugin bundle scanner (PLG001-PLG003)**: reviews Cursor, Claude Code, Codex, and Antigravity plugin bundles as one trust unit, flagging risky hook commands, unpinned or plaintext plugin MCP servers, and components that escape the bundle or conflict with bundled skills. The scanner belongs to the ai-security module.
 
 ### Fixed
+- **Provider authentication (SKL030)**: recognizes matching provider credentials sent only in authentication headers to that provider's fixed HTTPS API; other destinations and credential locations remain reported.
+- **Text decoding (SKL031)**: reports character decoding of input text as informational in text-processing scripts; literal obfuscated payloads and scripts with execution or dynamic imports retain their severity.
+- **Environment capability evidence (SKL035)**: ignores lowercase currency placeholders in output templates and includes the matched expression in undeclared environment-capability findings.
+- **Cross-skill references (SKL036)**: suggests an existing directory-based SKILL.md when a Markdown cross-reference is missing, while retaining the broken-reference warning.
+- **Long tool descriptions (MCP023)**: leaves length-only tool description warnings to OPT001 and retains MCP023 for permissive sensitive schemas and long descriptions containing suspicious content.
+- **Reusable instructions (OPT006)**: combines informational reusable-instruction findings into one maintenance note per repository while preserving co-loaded duplicate warnings.
 - **Inline data blocks (OPT007)**: requires at least 400 estimated tokens and preserves compact structured response templates under output instructions; large templates and raw data dumps remain reported.
 - **HTTP identifiers and security examples (SKL012)**: ignores known XML, SAML, and cloud service identifiers and documented loopback addresses; reports illustrative placeholder targets in Markdown security examples as informational while retaining installation and credential-transmission findings.
 - **Credential and defensive documentation (SKL001, SKL002, SKL005, SKL006, SKL007, SKL008, SKL010, SKL026)**: ignores Fail2ban detection signatures and reports glossary definitions, diagrams, detection patterns, indicator tables, and sample forensic records as informational.

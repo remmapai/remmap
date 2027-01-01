@@ -1284,6 +1284,12 @@ def scan_skill(target: str | Path) -> ScanResult:
                     severity=(
                         Severity.INFO
                         if (
+                            fid == "SKL031"
+                            and item.get("severity") == "info"
+                            and item.get("message") == "Character decoding in a text-processing script; no execution or dynamic import detected."
+                        )
+                        else Severity.INFO
+                        if (
                             fid == "SKL012"
                             and item.get("severity") == "info"
                             and str(item.get("message") or "").startswith("Illustrative cleartext HTTP endpoint ")

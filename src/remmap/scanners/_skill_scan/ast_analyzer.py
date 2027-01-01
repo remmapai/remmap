@@ -172,13 +172,17 @@ class CapabilityHit:
     path: str
     line: int
     detail: str
+    matched: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "path": self.path,
             "line": self.line,
             "detail": self.detail,
         }
+        if self.matched:
+            out["matched"] = self.matched
+        return out
 
 
 def _const_str(node: ast.AST | None) -> str | None:
@@ -320,6 +324,8 @@ class _PythonAstScanner:
         self._taints: dict[str, set[str]] = {}
         self._net_objs: set[str] = set()
         self._seen_findings: set[tuple[str, int, str]] = set()
+        self._text_processing: bool | None = None
+        self._provider_analysis = None
 
     def _emit(
         self,
@@ -530,12 +536,25 @@ class _PythonAstScanner:
 
         # 2. chr()/join() dynamic payload construction
         if self._is_chr_join_call(node):
-            self._emit(
-                "SKL031",
-                "Dynamic payload construction using chr()/join() detected.",
-                line,
-                resource="chr/join",
-            )
+            from .text_decoding import TEXT_DECODING_MESSAGE, decodes_input_text, is_text_processing_module
+
+            if self._text_processing is None:
+                self._text_processing = is_text_processing_module(self._tree)
+            if self._text_processing and decodes_input_text(node):
+                finding = make_finding(
+                    "SKL031", TEXT_DECODING_MESSAGE, self.path, line=line, resource="chr/join",
+                )
+                key = ("SKL031", line, TEXT_DECODING_MESSAGE)
+                if key not in self._seen_findings:
+                    self._seen_findings.add(key)
+                    self.findings.append(dataclasses_replace(finding, severity="info"))
+            else:
+                self._emit(
+                    "SKL031",
+                    "Dynamic payload construction using chr()/join() detected.",
+                    line,
+                    resource="chr/join",
+                )
 
         # 3. Record capabilities for open / Path / fs / network / subprocess / env
         if dotted in ("os.getenv", "os.environ.get", "os.environ.pop", "os.environ.copy"):
@@ -716,6 +735,14 @@ class _PythonAstScanner:
         if is_net_call:
             self._cap("network", line, dotted or getattr(node.func, "attr", "network"))
             exfil_sources = all_arg_taints & {"env_secret", "credential_file"}
+            if exfil_sources == {"env_secret"}:
+                from .provider_auth import ProviderAnalysis
+
+                if self._provider_analysis is None:
+                    self._provider_analysis = ProviderAnalysis(self._tree)
+                    self._provider_analysis.finish()
+                if self._provider_analysis.allowed(node, self._expr_taints):
+                    exfil_sources = set()
             if exfil_sources:
                 src = ", ".join(sorted(exfil_sources))
                 self._emit(
@@ -894,6 +921,7 @@ class _PythonAstScanner:
                     )
                 return self.findings, self.capabilities
 
+        self._tree = tree
         for stmt in tree.body:
             self._visit_stmt(stmt)
         return self.findings, self.capabilities

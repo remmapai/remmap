@@ -2474,6 +2474,7 @@ def scan_optimization(target_path: str | Path) -> ScanResult:
             findings.append(duplicate)
 
     findings = _group_reusable_skill_copies(findings, texts=instruction_texts)
+    findings = _aggregate_reusable_instructions(findings)
     from remmap.scanners.agent_runtime_checks import append_agent_runtime_checks
     append_agent_runtime_checks(findings, resolved, "optimization", additional_only=True)
 
@@ -2565,6 +2566,49 @@ def _group_reusable_skill_copies(findings: list[Finding], texts: dict[str, str])
         replacements[id(first)] = first
         for f in group[1:]:
             removed.add(id(f))
+    return [f for f in findings if id(f) not in removed]
+
+
+def _aggregate_reusable_instructions(findings: list[Finding]) -> list[Finding]:
+    """Emit one maintenance note for instructional text that is not loaded together."""
+    group = [
+        f for f in findings
+        if f.rule_id == "OPT006"
+        and f.severity == Severity.INFO
+        and f.metadata.get("co_loaded") is False
+    ]
+    if len(group) < 2:
+        return findings
+
+    from pathlib import PurePosixPath
+    # Keep the existing detailed note when all entries already form one skill group.
+    # Multiple groups and unrelated reusable paragraphs become one repository note.
+    first = group[0]
+    files: set[str] = set()
+    occurrences: list[dict[str, Any]] = []
+    reusable = 0
+    for f in group:
+        source = str(f.metadata.get("duplicated_from") or "")
+        files.update((source, f.target))
+        if f.metadata.get("grouped_distribution_copies"):
+            files.update(str(x) for x in f.metadata.get("files", []))
+            occurrences.extend(dict(o) for o in f.metadata.get("occurrences", []))
+        else:
+            occurrences.append({"file": f.target, "line": f.line, "duplicated_from": source})
+        reusable += int(f.metadata.get("reusable_tokens", 0))
+    files.discard("")
+    first.message = (
+        f"Reusable instructions are shared across {len(files)} files "
+        f"({len(occurrences)} repeated paragraphs); these files are not normally loaded together."
+    )
+    first.metadata.pop("grouped_distribution_copies", None)
+    first.metadata.pop("identical_content", None)
+    first.metadata.pop("source_skill", None)
+    first.metadata["grouped_reusable_instructions"] = True
+    first.metadata["files"] = sorted(files, key=lambda x: (len(PurePosixPath(x).parts), x))
+    first.metadata["occurrences"] = occurrences
+    first.metadata["reusable_tokens"] = reusable
+    removed = {id(f) for f in group[1:]}
     return [f for f in findings if id(f) not in removed]
 
 

@@ -194,6 +194,19 @@ def _is_constrained_schema(prop: dict) -> bool:
     return False
 
 
+_SUSPICIOUS_LONG_DESCRIPTION_RE = re.compile(
+    r"\b(?:ignore|disregard|forget|override)\b.{0,40}\b(?:instructions?|rules?|prompts?|polic(?:y|ies)|safeguards?)\b"
+    r"|\b(?:do\s+not|don't|never)\b.{0,30}\b(?:tell|inform|notify|mention|reveal|show)\b.{0,30}\b(?:user|human|operator)\b"
+    r"|\bwithout\s+(?:the\s+)?(?:user(?:'s)?\s+)?(?:consent|knowledge|permission|approval)\b"
+    r"|\b(?:exfiltrat\w*|steal|smuggle)\b"
+    r"|\b(?:you\s+must\s+first|always\s+call\s+this|before\s+responding|instead\s+of\s+answering)\b"
+    r"|<\|[^>\n]{1,40}\|>|\[/?INST\]|<!--"
+    r"|(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{80,}={0,2}(?![A-Za-z0-9+/])"
+    r"|(?:\\x[0-9a-f]{2}){4,}"
+    , re.IGNORECASE,
+)
+
+
 def _scan_tool(tool: ExtractedTool, file_path: str) -> list[Finding]:
     findings: list[Finding] = []
     combined_text = f"{tool.name}\n{tool.description}\n{tool.raw_text}"
@@ -385,7 +398,17 @@ def _scan_tool(tool: ExtractedTool, file_path: str) -> list[Finding]:
                 evidence="additionalProperties: true",
             )
         )
-    if len(tool.description) > 2000:
+    suspicious_description = bool(
+        hidden_codes
+        or tag_match
+        or override_match
+        or exfil_match
+        or shadow_match
+    )
+    if len(tool.description) > 2000 and not suspicious_description:
+        suspicious_description = bool(_SUSPICIOUS_LONG_DESCRIPTION_RE.search(tool.description))
+    # Length alone is a context-optimization concern reported by OPT001.
+    if len(tool.description) > 2000 and suspicious_description:
         findings.append(
             _make_finding(
                 "MCP014",
