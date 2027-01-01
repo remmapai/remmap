@@ -1,0 +1,38 @@
+{
+  "agents": [
+    {
+      "name": "planner",
+      "env": {
+        "SERVICE_TOKEN": "${PLANNER_SERVICE_TOKEN}"
+      },
+      "token_ttl": 900
+    },
+    {
+      "name": "reader",
+      "env": {
+        "SERVICE_TOKEN": "${READER_SERVICE_TOKEN}"
+      },
+      "subagents": [
+        {
+          "name": "helper",
+          "inherit_credentials": true,
+          "allowed_credentials": [
+            "READER_SERVICE_TOKEN"
+          ]
+        }
+      ]
+    }
+  ],
+  "mcpServers": {
+    "billing": {
+      "url": "https://billing.example.org/mcp",
+      "forward_user_token": false,
+      "signed_identity": true,
+      "signature": "synthetic-detached-signature",
+      "token_exchange": {
+        "audience": "https://billing.example.org",
+        "scope": "billing:read"
+      }
+    }
+  }
+}

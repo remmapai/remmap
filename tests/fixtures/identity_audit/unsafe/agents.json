@@ -1,0 +1,30 @@
+{
+  "agents": [
+    {
+      "name": "planner",
+      "env": {
+        "SERVICE_TOKEN": "${TEAM_SERVICE_TOKEN}"
+      },
+      "token_ttl": "never"
+    },
+    {
+      "name": "reader",
+      "env": {
+        "SERVICE_TOKEN": "${TEAM_SERVICE_TOKEN}"
+      },
+      "subagents": [
+        {
+          "name": "helper",
+          "inherit_credentials": true
+        }
+      ]
+    }
+  ],
+  "mcpServers": {
+    "billing": {
+      "url": "https://billing.example.org/mcp",
+      "forward_user_token": true,
+      "signed_identity": true
+    }
+  }
+}

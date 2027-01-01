@@ -281,6 +281,12 @@ Use opt-in [runtime response actions](docs/RUNTIME-RESPONSE-ACTIONS.md) to requi
 Run `remmap scan . --modules response-actions` to check agent configurations for missing controls with GRD011-GRD013.
 This module is excluded from default scans and preset profiles.
 
+### Agent identity posture
+
+Run `remmap scan . --modules agent-identity` to audit agent and MCP identities, delegated credentials, token lifetimes, and signed identity claims (NHI001-NHI005).
+See [agent identity posture](docs/AGENT-IDENTITY.md) for supported settings.
+This module is excluded from default scans and preset profiles.
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

@@ -2408,6 +2408,60 @@ _register(
 
 _register(
     RuleMetadata(
+        rule_id='NHI001',
+        scanner="identity_audit",
+        title='Shared Service Credential Across Agents or MCP Servers',
+        description='Two or more distinct agents or MCP servers are configured with the same service credential, making their actions indistinguishable and expanding the effect of a credential compromise.',
+        severity=Severity.MEDIUM,
+        remediation='Issue a separate workload identity and credential to each agent or MCP server, and restrict each identity to the services that component needs.',
+        cwe=('CWE-522', 'CWE-1188'),
+        owasp_agentic=("ASI03",),
+    ),
+    RuleMetadata(
+        rule_id='NHI002',
+        scanner="identity_audit",
+        title='Agent Token Delegation Without Audience or Scope Restriction',
+        description='An agent or MCP integration forwards an incoming user token or exchanges a token without binding the delegated credential to a specific destination, or requests unrestricted or original scopes.',
+        severity=Severity.HIGH,
+        remediation='Exchange incoming credentials for a separate token bound to the destination audience or resource, and request only the scopes required for that operation.',
+        cwe=('CWE-863', 'CWE-285'),
+        owasp_agentic=("ASI03",),
+    ),
+    RuleMetadata(
+        rule_id='NHI003',
+        scanner="identity_audit",
+        title='Non-Expiring or Long-Lived Agent Token',
+        description='An agent or MCP integration explicitly disables credential expiration or issues credentials with a lifetime longer than 90 days.',
+        severity=Severity.MEDIUM,
+        remediation='Issue short-lived credentials with a finite expiration, preferably minutes or hours, and renew them through the identity provider.',
+        cwe=('CWE-613', 'CWE-324'),
+        owasp_agentic=("ASI03",),
+    ),
+    RuleMetadata(
+        rule_id='NHI004',
+        scanner="identity_audit",
+        title='Claimed Agent Identity Has No Verifiable Signature',
+        description='An A2A agent card or MCP server claims a signed or verified identity without a usable signature, or an agent application disables verification of an identity signature.',
+        severity=Severity.HIGH,
+        remediation='Provide a cryptographic signature and verify it against a trusted key before trusting the declared agent or server identity.',
+        cwe=('CWE-347', 'CWE-290'),
+        owasp_agentic=("ASI03",),
+    ),
+    RuleMetadata(
+        rule_id='NHI005',
+        scanner="identity_audit",
+        title='Subagent Inherits Full Parent Credentials',
+        description="A subagent explicitly receives or inherits the complete set of its parent agent's credentials without a credential allowlist.",
+        severity=Severity.HIGH,
+        remediation='Give the subagent its own scoped credentials, or pass only an explicit allowlist of the credentials it requires.',
+        cwe=('CWE-250', 'CWE-269'),
+        owasp_agentic=("ASI03",),
+    ),
+)
+
+
+_register(
+    RuleMetadata(
         rule_id='GRD011',
         scanner="response_actions",
         title='Agent With Destructive Tools Has No Kill Switch',
