@@ -1,0 +1,9 @@
+{
+  "name": "buyer",
+  "x402": {
+    "enabled": true,
+    "autoApprovePayments": true,
+    "walletPrivateKey": "synthetic-value-for-payment-test",
+    "payTo": "{{tool_output.recipient}}"
+  }
+}

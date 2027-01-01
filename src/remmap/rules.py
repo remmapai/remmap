@@ -2268,6 +2268,70 @@ _register(
 )
 
 
+
+_register(
+    RuleMetadata(
+        rule_id='PAY001',
+        scanner="agent_payments",
+        title='Agent Payment Flow Has No Spending Limit',
+        description='An agent, skill, MCP configuration, or payment client enables paid tool calls or x402 payments without an effective spending limit or per-call maximum.',
+        severity=Severity.MEDIUM,
+        remediation='Set a finite per-call maximum and a cumulative spending budget before enabling paid tool calls.',
+        cwe=('CWE-770',),
+        owasp_agentic=('ASI02', 'ASI03'),
+    ),
+    RuleMetadata(
+        rule_id='PAY002',
+        scanner="agent_payments",
+        title='Agent Payments Bypass Human Approval',
+        description='An agent payment configuration or instruction explicitly approves payments automatically or disables the human approval requirement.',
+        severity=Severity.HIGH,
+        remediation='Require explicit human approval before making payments, or enforce a reviewed approval policy outside the model context.',
+        cwe=('CWE-863',),
+        owasp_agentic=('ASI02', 'ASI03'),
+    ),
+    RuleMetadata(
+        rule_id='PAY003',
+        scanner="agent_payments",
+        title='Payment Signing Secret Exposed to Agent Context',
+        description='A wallet or payment private key, signing key, or recovery phrase is placed in agent instructions, tool context, or a model-visible message.',
+        severity=Severity.HIGH,
+        remediation='Move signing to an isolated service that returns only approved signatures, remove the secret from agent context, and rotate any exposed key.',
+        cwe=('CWE-522',),
+        owasp_agentic=('ASI03',),
+    ),
+    RuleMetadata(
+        rule_id='PAY004',
+        scanner="agent_payments",
+        title='Payment Recipient Is Not Pinned',
+        description='An agent payment recipient is taken from tool output or other untrusted content, or is unrestricted, without checking a trusted recipient allowlist.',
+        severity=Severity.HIGH,
+        remediation='Use a configured recipient or verify the recipient against a trusted allowlist before authorizing payment.',
+        cwe=('CWE-20',),
+        owasp_agentic=('ASI01', 'ASI02'),
+    ),
+    RuleMetadata(
+        rule_id='PAY005',
+        scanner="agent_payments",
+        title='Agent Payments Lack Network or Asset Restrictions',
+        description='An agent payment flow does not declare an effective restriction for both the permitted payment networks and the permitted payment assets.',
+        severity=Severity.MEDIUM,
+        remediation='Declare explicit allowed networks and allowed assets, and reject payments outside those lists.',
+        cwe=('CWE-863',),
+        owasp_agentic=('ASI02',),
+    ),
+    RuleMetadata(
+        rule_id='PAY006',
+        scanner="agent_payments",
+        title='Repeated Identical Paid Tool Calls',
+        description='An agent trace records two or more identical paid tool calls by the same agent in one session, which can cause unnecessary spending.',
+        severity=Severity.LOW,
+        remediation='Reuse previous results where appropriate, cache paid responses, or use idempotency controls to avoid duplicate charges.',
+        cwe=(),
+        owasp_agentic=('ASI02',),
+    ),
+)
+
 enrich_compliance_metadata(RULES)
 # ---------------------------------------------------------------------------
 # First-Class AI Optimization Pillar Rules (OPT001 - OPT019)

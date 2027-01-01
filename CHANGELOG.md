@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Agent payment authorization (PAY001-PAY006)**: audits MCP configurations, agent and skill definitions, and Python, JavaScript, and TypeScript code for missing spending limits, automatic payment approval, exposed signing secrets, unpinned recipients, and missing network or asset restrictions; also identifies repeated identical paid calls in recorded traces. Run with `remmap scan . --only agent_payments`, or include it in the ai-security module.
 - **Local stdio MCP proxy**: opt-in `remmap middleware proxy` wraps a local MCP server command and applies a JSON GuardPolicy to tool listing and calls, with filtering, masking, and local audit logs.
 - **Least-privilege tool policy generation (TRC031)**: `remmap middleware policy` generates per-agent GuardPolicy allowlists offline from recorded traces, and the trace scanner flags declared tool grants that an agent did not use.
 - **Coding-agent settings posture (AGP001-AGP005)**: audits per-client settings for Claude Code, Cursor, Codex, Gemini CLI, VS Code, GitHub Copilot, and OpenCode for permissive permission modes, unrestricted allowlists, hooks that execute remote code, broad trust, and weakened runtime safeguards. Run with `remmap scan . --only agent_posture`, or include it in the ai-security module.

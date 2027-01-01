@@ -248,6 +248,19 @@ To generate per-agent tool allowlists from recorded traces, run `remmap middlewa
 
 To apply tool policies to an existing stdio MCP server, see [local stdio MCP proxy](docs/STDIO-MCP-PROXY.md).
 
+### Agent payment authorization
+
+Run `remmap scan . --only agent_payments` to audit paid-tool and x402 authorization offline. See [agent payment authorization](docs/AGENT-PAYMENTS.md).
+
+| Rule | Detection | Remediation |
+|---|---|---|
+| PAY001 | Agent payment flows without a spending limit or per-call maximum | Set per-call and cumulative spending limits |
+| PAY002 | Payments automatically approved without a human approval gate | Require human approval for payments |
+| PAY003 | Payment or wallet signing secrets exposed to agent or tool context | Use an isolated signing service |
+| PAY004 | Payment recipients derived from untrusted content without pinning | Verify recipients against a trusted allowlist |
+| PAY005 | Agent payments without network or asset restrictions | Allow only approved networks and assets |
+| PAY006 | Repeated identical paid tool calls in a recorded session | Reuse or cache paid results |
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

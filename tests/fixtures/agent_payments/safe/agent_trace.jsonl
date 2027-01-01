@@ -1,0 +1,4 @@
+{"type": "tool_call", "session_id": "session-a", "agent": "buyer", "tool": "lookup", "arguments": {"query": "weather"}, "paid": true}
+{"type": "tool_call", "session_id": "session-a", "agent": "buyer", "tool": "lookup", "arguments": {"query": "forecast"}, "paid": true}
+{"type": "tool_call", "session_id": "session-a", "agent": "buyer", "tool": "lookup", "arguments": {"query": "weather"}, "paid": true, "cached": true}
+{"type": "tool_call", "session_id": "session-b", "agent": "buyer", "tool": "lookup", "arguments": {"query": "weather"}, "paid": true}

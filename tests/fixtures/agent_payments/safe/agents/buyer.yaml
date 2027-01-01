@@ -1,0 +1,10 @@
+name: buyer
+x402:
+  enabled: true
+  maxPerCall: 0.25
+  requireHumanApproval: true
+  allowedNetworks:
+    - base
+  allowedAssets:
+    - USDC
+  payTo: merchant-a

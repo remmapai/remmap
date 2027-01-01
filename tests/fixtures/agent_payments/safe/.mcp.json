@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "paid-tools": {
+      "command": "npx",
+      "args": [
+        "@example/paid-tools"
+      ],
+      "env": {
+        "X402_MAX_PER_CALL": "0.25",
+        "X402_REQUIRE_HUMAN_APPROVAL": "true",
+        "X402_ALLOWED_NETWORKS": "base",
+        "X402_ALLOWED_ASSETS": "USDC",
+        "X402_PAY_TO": "merchant-a",
+        "SIGNER_URL": "https://signer.example.invalid"
+      }
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "buyer",
+  "x402": {
+    "enabled": true,
+    "maxPerCall": 0.25,
+    "requireHumanApproval": true,
+    "allowedNetworks": [
+      "base"
+    ],
+    "allowedAssets": [
+      "USDC"
+    ],
+    "allowedRecipients": [
+      "merchant-a"
+    ],
+    "payTo": "merchant-a",
+    "wallet": {
+      "signer": "isolated-signing-service"
+    }
+  }
+}

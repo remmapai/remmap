@@ -1,0 +1,2 @@
+{"type": "tool_call", "session_id": "session-a", "agent": "buyer", "tool": "lookup", "arguments": {"query": "weather"}, "paid": true}
+{"type": "tool_call", "session_id": "session-a", "agent": "buyer", "tool": "lookup", "arguments": {"query": "weather"}, "paid": true}
