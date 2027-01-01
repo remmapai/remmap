@@ -54,7 +54,7 @@ remmap fix --dry-run
 remmap fix --apply
 
 # 4. Add pre-commit, GitHub Actions CI, Claude Code hook & MCP configs
-remmap init
+remmap init --integrations
 remmap init --cursor --vscode --codex
 
 # 5. Audit local Ollama / llama.cpp / vLLM & hardware memory headroom

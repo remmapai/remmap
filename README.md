@@ -124,6 +124,8 @@ Run RemMap directly inside **Claude Desktop**, **Claude Code**, **Cursor**, **VS
 
 ### Claude Desktop / Claude Code / Cursor Config
 
+Save this as `.mcp.json` for Claude Code, `.cursor/mcp.json` for Cursor, or merge it into the MCP server configuration of Claude Desktop.
+
 ```json
 {
   "mcpServers": {
@@ -136,7 +138,7 @@ Run RemMap directly inside **Claude Desktop**, **Claude Code**, **Cursor**, **VS
 }
 ```
 
-If `remmap` is not on `PATH`, use a pinned ephemeral launcher:
+If `remmap` is not on `PATH`, replace `remmap` with the absolute path to its executable, or use a pinned ephemeral launcher saved in the same locations:
 
 ```json
 {
@@ -250,7 +252,7 @@ remmap snowflake ./snowflake-infra --format ocsf --output findings.ocsf.jsonl
 
 ## GitHub Action
 
-Drop one workflow step into any repository:
+Place this step after `actions/checkout` in a workflow job, and grant `security-events: write` to upload SARIF:
 
 ```yaml
 - name: RemMap Security Scan
