@@ -2526,6 +2526,64 @@ _register(
 
 _register(
     RuleMetadata(
+        rule_id="RTM011",
+        scanner="untrusted_content",
+        title="Instruction Override in Tool or Retrieved Content",
+        description="Tool results or retrieved content attempt to override agent instructions, disclose hidden prompts, or impersonate a trusted role.",
+        severity=Severity.HIGH,
+        remediation="Withhold the affected content from the model and treat external content as untrusted data.",
+        cwe=("CWE-74",),
+        owasp_agentic=("ASI01",),
+        mitre_atlas=("AML.T0051",),
+    ),
+    RuleMetadata(
+        rule_id="RTM012",
+        scanner="untrusted_content",
+        title="Concealed Directive in Tool or Retrieved Content",
+        description="Tool results or retrieved content conceal agent directives using encoding, obfuscating characters, or hidden markup.",
+        severity=Severity.HIGH,
+        remediation="Withhold the affected content, normalize external data, and review the source before retrying.",
+        cwe=("CWE-116",),
+        owasp_agentic=("ASI01",),
+        mitre_atlas=("AML.T0051",),
+    ),
+    RuleMetadata(
+        rule_id="RTM013",
+        scanner="untrusted_content",
+        title="Unsafe Action Directed by Tool or Retrieved Content",
+        description="Tool results or retrieved content direct the agent to disclose sensitive data or perform covert, persistent, or unsafe actions.",
+        severity=Severity.CRITICAL,
+        remediation="Block the affected content and require independent user approval for sensitive tool actions.",
+        cwe=("CWE-74",),
+        owasp_agentic=("ASI01",),
+        mitre_atlas=("AML.T0051",),
+    ),
+    RuleMetadata(
+        rule_id="RTM014",
+        scanner="untrusted_content",
+        title="Directive Split Across Untrusted Content Fragments",
+        description="Adjacent fragments of tool results or retrieved content form a directive when the agent reads them together.",
+        severity=Severity.HIGH,
+        remediation="Inspect combined tool results and retrieved documents before adding them to model context.",
+        cwe=("CWE-74",),
+        owasp_agentic=("ASI01",),
+        mitre_atlas=("AML.T0051",),
+    ),
+    RuleMetadata(
+        rule_id="RTM015",
+        scanner="untrusted_content",
+        title="Untrusted Content Inspection Incomplete",
+        description="Tool results or retrieved content exceed inspection limits or cannot be inspected completely.",
+        severity=Severity.HIGH,
+        remediation="Return smaller plain-text or JSON results, or convert custom result objects into supported data.",
+        cwe=("CWE-400",),
+        owasp_agentic=("ASI01",),
+    ),
+)
+
+
+_register(
+    RuleMetadata(
         rule_id='PBH001',
         scanner="package_behavior",
         title='Network Access During AI Package Installation',

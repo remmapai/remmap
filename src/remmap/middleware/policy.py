@@ -84,6 +84,8 @@ class GuardPolicy:
     sensitive_data_categories: tuple[str, ...] = _MASK_CATEGORIES
     sensitive_fields: tuple[str, ...] = ()
     response_actions: dict[str, Any] | None = None
+    inspect_untrusted_content: bool = False
+    trusted_content_tools: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         self.mode = normalize_mode(self.mode)
@@ -106,6 +108,13 @@ class GuardPolicy:
         }:
             raise ValueError("sensitive_data_directions must contain 'input' or 'output'")
         Masker(self.sensitive_data_categories, self.sensitive_fields)
+        if not isinstance(self.inspect_untrusted_content, bool):
+            raise TypeError("inspect_untrusted_content must be a boolean")
+        if not isinstance(self.trusted_content_tools, (list, tuple, set, frozenset)) or not all(
+            isinstance(item, str) and item.strip() for item in self.trusted_content_tools
+        ):
+            raise ValueError("trusted_content_tools must be a collection of nonempty strings")
+        self.trusted_content_tools = tuple(self.trusted_content_tools)
         if self.response_actions is not None:
             from remmap.middleware.response_actions import normalize_response_actions
             self.response_actions = normalize_response_actions(self.response_actions)
@@ -175,6 +184,7 @@ class GuardPolicy:
             "ignore_rules", "max_arg_chars", "log_file", "log_format",
             "sensitive_data_action", "sensitive_data_directions",
             "sensitive_data_categories", "sensitive_fields", "response_actions",
+            "inspect_untrusted_content", "trusted_content_tools",
         }
         filtered = {k: v for k, v in raw.items() if k in allowed_keys}
         if "blocked_schemes" in filtered and isinstance(filtered["blocked_schemes"], list):

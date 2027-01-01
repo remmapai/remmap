@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Tool result and retrieved content inspection (RTM011-RTM015)**: opt-in runtime checks in ToolGuard and the stdio MCP proxy inspect tool results before they re-enter model context; `build_untrusted_context` checks and labels retrieved documents. The opt-in `untrusted-content` module audits recorded tool results and retrieval events. See [docs/UNTRUSTED-CONTENT.md](docs/UNTRUSTED-CONTENT.md).
 - **Cost anomaly and denial-of-wallet detection (TRC032-TRC037)**: opt-in `cost-anomalies` module checks AI traces, Python request handlers, and AI gateway or middleware configuration for spending spikes, expensive calls without progress, unbounded fan-out, input-controlled spending, missing scoped spending caps, and token amplification. Enable with `remmap scan . --modules cost-anomalies`.
 - **AI package installation behavior (PBH001-PBH005)**: opt-in `deps-behavior` module checks npm and Python installation hooks of AI, MCP, and agent packages for network access, command execution, encoded payloads, credential collection, and binary downloads. Enable with `remmap scan . --modules deps-behavior`.
 - **Agent identity posture (NHI001-NHI005)**: opt-in `agent-identity` module checks agent and MCP configurations and Python applications for shared service credentials, unrestricted token delegation, non-expiring or long-lived tokens, unverifiable signed-identity claims, and subagents inheriting all parent credentials. Enable with `remmap scan . --modules agent-identity`.

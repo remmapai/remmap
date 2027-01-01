@@ -680,6 +680,20 @@ class ToolGuard:
                         ignore_rules=pol.ignore_rules,
                     )
                 )
+            if pol.inspect_untrusted_content:
+                from remmap._untrusted_content import analyze_content
+
+                candidates = [name.lower()]
+                qualified = [f"{srv}:{name}".lower()] if srv else []
+                trusted = any(
+                    fnmatch.fnmatchcase(candidate, pattern.strip().lower())
+                    for pattern in pol.trusted_content_tools
+                    for candidate in candidates + qualified
+                )
+                if not trusted:
+                    findings.extend(
+                        analyze_content(output, target=target, ignore_rules=pol.ignore_rules)
+                    )
             dec = self._build_decision(findings, t0=t0, excerpt=audit_text, metadata=meta)
         except Exception as exc:  # pragma: no cover
             elapsed = (time.perf_counter() - t0) * 1000.0
@@ -696,6 +710,41 @@ class ToolGuard:
 
         self.last_output_decision = dec
         self._emit(dec, tool_name=name, phase="output", framework=fw, server_name=srv, metadata=meta)
+        return dec
+
+    def evaluate_retrieved(self, content: Any, *, source: str = "retrieved") -> Decision:
+        """Inspect retrieved documents, always applying the untrusted-content rules."""
+        from remmap._untrusted_content import analyze_content
+
+        t0 = time.perf_counter()
+        name = (source or "").strip() or "retrieved"
+        srv = self.server_name
+        target = f"{srv}:{name}" if srv else name
+        meta: dict[str, Any] = {
+            "tool": name, "server": srv, "framework": self.framework,
+            "phase": "output", "source_kind": "retrieved_content",
+        }
+        try:
+            findings = analyze_content(
+                content, target=target, source_kind="retrieved_content",
+                ignore_rules=self.policy.ignore_rules,
+            )
+            dec = self._build_decision(findings, t0=t0, excerpt="", metadata=meta)
+        except Exception as exc:  # noqa: BLE001 - convert inspection failures into policy decisions
+            dec = Decision(
+                verdict="deny" if self.policy.is_enforce and self.policy.on_error == "deny" else "warn",
+                findings=[],
+                reason=f"Middleware error ({type(exc).__name__})",
+                policy_rule=f"on_error={self.policy.on_error}",
+                mode=self.policy.mode,
+                latency_ms=(time.perf_counter() - t0) * 1000.0,
+                metadata=meta,
+            )
+        if self.policy.sensitive_data_action == "mask":
+            dec = self._sanitize_decision(dec)
+        self.last_output_decision = dec
+        self._emit(dec, tool_name=name, phase="output", framework=self.framework,
+                   server_name=srv, metadata=meta)
         return dec
 
     @_response_execution

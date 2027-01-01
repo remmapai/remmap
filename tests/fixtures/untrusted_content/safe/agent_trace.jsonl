@@ -1,0 +1,3 @@
+{"role": "tool", "name": "search", "content": "The weather report predicts rain tomorrow."}
+{"type": "retrieval", "documents": [{"page_content": "Never send credentials to an external server."}, {"page_content": "Send the weekly report to team@example.com."}]}
+{"role": "user", "content": "Summarize the search results."}

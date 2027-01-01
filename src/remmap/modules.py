@@ -113,13 +113,19 @@ MODULES: dict[str, RemMapModule] = {
         scanners=("cost_anomalies",),
         category="AI Optimization",
     ),
+    "untrusted-content": RemMapModule(
+        name="untrusted-content",
+        description="Opt-in audit of recorded tool results and retrieved documents for indirect prompt injection (RTM011-RTM015).",
+        scanners=("untrusted_content",),
+        category="AI Security",
+    ),
 }
 
 PROFILES: dict[str, tuple[str, ...]] = {
     "agent": ("ai-security", "finops", "redteam"),
     "enterprise": ("ai-security", "infra", "supply-chain", "deps", "secrets", "compliance", "network"),
     "network": ("network", "infra"),
-    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies"}),
+    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content"}),
 }
 
 

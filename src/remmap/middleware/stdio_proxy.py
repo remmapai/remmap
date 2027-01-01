@@ -107,6 +107,7 @@ def _validate(msg: Any) -> None:
 
 
 _LIST_FIELDS = {
+    "trusted_content_tools",
     "allow_tools",
     "deny_tools",
     "allow_mcp_servers",
@@ -119,6 +120,7 @@ _LIST_FIELDS = {
     "sensitive_fields",
 }
 _BOOL_FIELDS = {
+    "inspect_untrusted_content",
     "block_ssrf",
     "check_secrets_input",
     "check_secrets_output",

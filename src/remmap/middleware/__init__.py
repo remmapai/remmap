@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from remmap._data_masking import MaskingError, mask_sensitive_data
+from remmap._untrusted_content import analyze_content, build_untrusted_context
 from remmap.middleware.adapters import (
     ClaudeAgentGuard,
     CrewAIToolGuard,
@@ -54,6 +55,8 @@ __all__ = [
     "OpenAIAgentsGuard",
     "OpenAIGuardrailOutput",
     "ToolGuard",
+    "analyze_content",
+    "build_untrusted_context",
     "decision_to_ocsf_events",
     "extract_urls",
     "guard_tool",

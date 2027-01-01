@@ -299,6 +299,13 @@ Run `remmap scan . --modules finops,cost-anomalies` to check recorded AI spendin
 See [cost anomaly detection](docs/COST-ANOMALIES.md) for supported inputs and thresholds.
 This module is excluded from default scans and preset profiles.
 
+### Tool result and retrieved content inspection
+
+Set `GuardPolicy(mode="enforce", inspect_untrusted_content=True)` to inspect tool results before they reach the model, or use `build_untrusted_context` for retrieved documents (RTM011-RTM015).
+Run `remmap scan . --modules untrusted-content` to audit recorded tool results and retrieval events.
+See [untrusted content inspection](docs/UNTRUSTED-CONTENT.md) for details.
+This inspection is excluded from default behavior.
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:
