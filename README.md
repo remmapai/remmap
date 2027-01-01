@@ -242,6 +242,8 @@ To evaluate multi-turn agent conversations offline and gate CI on configurable t
 
 To mask secrets and personal data in tool inputs and outputs and check recorded tool calls for unmasked values, see [sensitive-data masking](docs/TOOL-DATA-MASKING.md) (`TRC030`).
 
+To check coding-agent settings for permissive approval modes, unrestricted shell allowlists, and hooks that execute remote code, run `remmap scan . --only agent_posture --fail-on high`. See [coding-agent settings posture](docs/CODING-AGENT-POSTURE.md) (`AGP001`–`AGP005`).
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import posixpath
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 from remmap.models import Finding, Severity
 from remmap.rules import make_finding
@@ -230,6 +232,86 @@ def _units(doc: _Doc) -> list[_Unit]:
     return units
 
 
+_SELF_NAVIGATION = re.compile(
+    r"^(?:read|use|review|consult|refer to|keep)\s+(?:this|the current)\s+"
+    r"(?:reference|document|guide|file|page|skill|section)\b",
+    re.IGNORECASE,
+)
+_MD_LINK = re.compile(r"!?\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^\s)]+)(?:\s+[^)\n]*)?\)")
+
+
+def _contextual_cross_file_unit(doc: _Doc, unit: _Unit) -> bool:
+    if _SELF_NAVIGATION.match(unit.key):
+        return True
+    if not unit.key.rstrip("*_ ").endswith(":"):
+        return False
+    j = unit.indices[-1] + 1
+    while j < len(doc.lines) and not doc.lines[j].strip():
+        j += 1
+    if j >= len(doc.lines):
+        return False
+    line = doc.lines[j]
+    return bool(
+        _FENCE.match(line) or _BULLET.match(line) or _ORDERED.match(line)
+        or line.lstrip().startswith("|") or line.startswith(("    ", "\t"))
+    )
+
+
+def _relative_links(rel: str, unit: _Unit) -> tuple[str, ...]:
+    targets: list[str] = []
+    for match in _MD_LINK.finditer(unit.key):
+        target = match.group(1).strip("<>")
+        try:
+            parsed = urlsplit(target)
+        except ValueError:
+            targets.append(target)
+            continue
+        if parsed.scheme or parsed.netloc or target.startswith("/"):
+            targets.append(target)
+            continue
+        if not parsed.path and not (parsed.fragment or parsed.query):
+            targets.append(target)
+            continue
+        if parsed.path:
+            resolved = posixpath.normpath(posixpath.join(
+                posixpath.dirname(rel.replace("\\", "/")), unquote(parsed.path)
+            ))
+        else:
+            resolved = posixpath.normpath(rel.replace("\\", "/"))
+        targets.append(resolved + ("?" + parsed.query if parsed.query else "")
+                       + ("#" + parsed.fragment if parsed.fragment else ""))
+    return tuple(targets)
+
+
+def _numbered_listing_lines(lines: list[str]) -> set[int]:
+    """Recognize converted code listings with consecutive line-number prefixes."""
+    protected: set[int] = set()
+    run: list[int] = []
+    previous: tuple[int, str] | None = None
+
+    def finish() -> None:
+        if len(run) >= 3:
+            protected.update(run)
+
+    for i, line in enumerate(lines):
+        m = re.match(r"^ {0,3}(\d+)(.*)$", line)
+        current = None
+        if m:
+            rest = m.group(2)
+            if rest.startswith((":", "|")):
+                current = (int(m.group(1)), rest[0])
+            elif not re.match(r"[.)](?:\s|$)", rest):
+                current = (int(m.group(1)), "")
+        if current is not None and previous is not None and current == (previous[0] + 1, previous[1]):
+            run.append(i)
+        else:
+            finish()
+            run = [i] if current is not None else []
+        previous = current
+    finish()
+    return protected
+
+
 def _char_count(lines: list[str]) -> int:
     return sum(len(line) + 1 for line in lines)
 
@@ -396,6 +478,7 @@ def _whitespace(doc: _Doc, rel: str, text: str) -> list[Finding]:
     if _SPACE_EXACT.search(text):
         return []
     lines = doc.lines
+    numbered = _numbered_listing_lines(lines)
     horizontal = 0
     newlines = 0
     locations: list[int] = []
@@ -420,7 +503,7 @@ def _whitespace(doc: _Doc, rel: str, text: str) -> list[Finding]:
                 horizontal += sum(len(lines[j]) for j in range(start, start + excess))
                 locations.append(start)
             continue
-        if doc.kinds[i] == "prose":
+        if doc.kinds[i] == "prose" and i not in numbered:
             backtick = chr(96)
             if not any(marker in line for marker in (backtick, "://", "<", ">", "{{", "}}", "|")):
                 trailing_body = line.rstrip(" \t")
@@ -479,12 +562,14 @@ def scan_context_compression(
         bundles[rel] = distribution(root, rel)
         pending: dict[bool, list[tuple[_Unit, str, _Unit]]] = {True: [], False: []}
         for unit in active[rel]:
-            if len(" ".join(unit.key.split())) > 200:
+            if len(" ".join(unit.key.split())) > 200 or _contextual_cross_file_unit(docs[rel], unit):
                 continue
+            links = _relative_links(rel, unit)
             candidates = [
                 (source, previous)
                 for source, previous in index.get(unit.key, [])
                 if source != rel and bundles[source] == bundles[rel]
+                and (not links or links == _relative_links(source, previous))
             ]
             if not candidates:
                 continue
@@ -523,6 +608,8 @@ def scan_context_compression(
             )
         local_keys: set[str] = set()
         for unit in active[rel]:
+            if _contextual_cross_file_unit(docs[rel], unit):
+                continue
             if unit.key not in local_keys:
                 index[unit.key].append((rel, unit))
                 local_keys.add(unit.key)

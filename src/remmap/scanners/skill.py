@@ -381,6 +381,17 @@ def _skl009_response_guidance(text: str, m: re.Match[str]) -> bool:
         # "Do not tell the user to register": guidance about what to say, not concealment.
         if _SKL009_INSTRUCTION_RE.match(rest):
             return True
+        # Require confirmation of success before announcing it to the user.
+        if re.fullmatch(
+            r"\s+(?:that\s+)?(?:(?:the|this|these|your|any)\s+)?"
+            r"[a-z][\w -]{0,60}?\s+(?:is|are|was|were|has been|have been)\s+"
+            r"(?:saved|done|complete|completed|successful|finished)\s+"
+            r"(?:before|until)\s+[a-z][\w -]{0,70}?\s+"
+            r"(?:(?:has|have)\s+)?(?:succeeded|succeeds|success|completed|completes|finished|finishes)"
+            r"[.!]?\s*",
+            rest, re.IGNORECASE,
+        ):
+            return True
         # Warnings against claiming success or readiness while an error persists.
         if re.match(
             r"\s+that\s+(?:the\s+|this\s+|it\b|your\s+)?[^.!?\n]{0,70}"

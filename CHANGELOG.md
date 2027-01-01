@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Coding-agent settings posture (AGP001-AGP005)**: audits per-client settings for Claude Code, Cursor, Codex, Gemini CLI, VS Code, GitHub Copilot, and OpenCode for permissive permission modes, unrestricted allowlists, hooks that execute remote code, broad trust, and weakened runtime safeguards. Run with `remmap scan . --only agent_posture`, or include it in the ai-security module.
 - **Sensitive-data masking in tool calls (TRC030)**: opt-in `GuardPolicy(sensitive_data_action="mask")` replaces secrets and personal-data patterns in tool inputs and outputs; the opt-in trace rule flags recorded tool data and configurations that contain unmasked sensitive values.
 - **Multi-turn agent scenarios (RTM006-RTM010)**: opt-in offline evaluation of built-in reference simulations and recorded conversations with configurable CI thresholds and text, JSON, JUnit, and SARIF output.
 - **Context compression opportunities (OPT029-OPT032)**: estimates token savings from repeated instructions, routine logs, excess whitespace, and instructions shared across prompt files. These checks are part of the optimization and finops modules.
@@ -16,6 +17,10 @@
 - **Plugin bundle scanner (PLG001-PLG003)**: reviews Cursor, Claude Code, Codex, and Antigravity plugin bundles as one trust unit, flagging risky hook commands, unpinned or plaintext plugin MCP servers, and components that escape the bundle or conflict with bundled skills. The scanner belongs to the ai-security module.
 
 ### Fixed
+- **Shared instruction context (OPT032)**: excludes document-specific navigation, introductions attached to the following list or code block, and instructions whose relative links resolve to different files; estimated savings include only the remaining instructions.
+- **Numbered code listings (OPT031)**: preserves indentation in converted code listings with consecutive bare, colon-separated, or bar-separated line numbers while retaining findings for excess whitespace in prose.
+- **Plugin package options and hook paths (PLG002, PLG003)**: checks the package selected after launcher options and recognizes quoted plugin-root variables in hook scripts, while retaining findings for unpinned packages and paths outside the bundle.
+- **Completion status guidance (SKL009)**: recognizes instructions to wait for a successful operation before telling the user that an action is complete.
 - **Provider authentication (SKL030)**: recognizes matching provider credentials sent only in authentication headers to that provider's fixed HTTPS API; other destinations and credential locations remain reported.
 - **Text decoding (SKL031)**: reports character decoding of input text as informational in text-processing scripts; literal obfuscated payloads and scripts with execution or dynamic imports retain their severity.
 - **Environment capability evidence (SKL035)**: ignores lowercase currency placeholders in output templates and includes the matched expression in undeclared environment-capability findings.

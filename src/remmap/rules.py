@@ -2190,6 +2190,84 @@ RULES["MCP047"] = RuleMetadata(
     owasp_agentic=("ASI02", "ASI05"),
     owasp_mcp=("MCP02",),
 )
+_register(
+    RuleMetadata(
+        rule_id="AGP001",
+        scanner="agent_posture",
+        title="Coding Agent Permission Mode Bypasses Approval",
+        description=(
+            "A coding-agent settings file requests a permission mode that bypasses user approval or disables the "
+            "command sandbox."
+        ),
+        severity=Severity.HIGH,
+        remediation=(
+            "Use the client's default permission mode, or a read-only planning mode, and enable the command "
+            "sandbox."
+        ),
+        cwe=("CWE-863",),
+        owasp_agentic=("ASI02", "ASI03"),
+    ),
+    RuleMetadata(
+        rule_id="AGP002",
+        scanner="agent_posture",
+        title="Unrestricted Coding Agent Allowlist",
+        description=(
+            "A coding-agent allowlist automatically permits all shell commands, an unrestricted interpreter, or "
+            "all tools across a broad scope."
+        ),
+        severity=Severity.HIGH,
+        remediation="Limit automatic approval to specific commands and named tools that need no confirmation.",
+        cwe=("CWE-863",),
+        owasp_agentic=("ASI02",),
+    ),
+    RuleMetadata(
+        rule_id="AGP003",
+        scanner="agent_posture",
+        title="Coding Agent Hook Executes Remote Code",
+        description=(
+            "A coding-agent settings file configures a hook or helper command that downloads and executes remote "
+            "code."
+        ),
+        severity=Severity.HIGH,
+        remediation=(
+            "Use a reviewed local script, or download a pinned artifact and verify its checksum or signature "
+            "before executing it."
+        ),
+        cwe=("CWE-494",),
+        owasp_agentic=("ASI04", "ASI05"),
+    ),
+    RuleMetadata(
+        rule_id="AGP004",
+        scanner="agent_posture",
+        title="Coding Agent Grants Broad Workspace or Tool Trust",
+        description=(
+            "A coding-agent settings file automatically trusts project MCP servers, application tools, or "
+            "workspace folders."
+        ),
+        severity=Severity.MEDIUM,
+        remediation="Approve only individually reviewed servers and tools, and keep workspace trust checks enabled.",
+        cwe=("CWE-284",),
+        owasp_agentic=("ASI02", "ASI04"),
+    ),
+    RuleMetadata(
+        rule_id="AGP005",
+        scanner="agent_posture",
+        title="Coding Agent Settings Weaken Runtime Safeguards",
+        description=(
+            "A coding-agent settings file disables hooks, broadly expands filesystem access, disables TLS "
+            "verification, or sends model traffic over an unencrypted connection."
+        ),
+        severity=Severity.MEDIUM,
+        remediation=(
+            "Restore protective hooks and sandbox boundaries, limit additional directories, and require verified "
+            "encrypted connections."
+        ),
+        cwe=("CWE-693",),
+        owasp_agentic=("ASI03",),
+    ),
+)
+
+
 enrich_compliance_metadata(RULES)
 # ---------------------------------------------------------------------------
 # First-Class AI Optimization Pillar Rules (OPT001 - OPT019)

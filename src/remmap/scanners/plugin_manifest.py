@@ -162,6 +162,57 @@ def _hook_entries(hooks_doc: Any) -> list[tuple[str, str]]:
     return entries
 
 
+_PLUGIN_ROOT_PATTERN = '\\$(?:\\{(?:CURSOR_PLUGIN_ROOT|CLAUDE_PLUGIN_ROOT|PLUGIN_ROOT)\\}|(?:CURSOR_PLUGIN_ROOT|CLAUDE_PLUGIN_ROOT|PLUGIN_ROOT)\\b)'
+_QUOTED_PLUGIN_SPLIT = re.compile(r"""(["'])(""" + _PLUGIN_ROOT_PATTERN + r""")\1(?=/)""")
+_QUOTED_PLUGIN_WHOLE = re.compile(r"""(["'])(""" + _PLUGIN_ROOT_PATTERN + r"""/[^"'\s]*)\1""")
+
+
+def _normalize_plugin_refs(command: str) -> str:
+    command = _QUOTED_PLUGIN_SPLIT.sub(lambda m: m.group(2), command)
+    return _QUOTED_PLUGIN_WHOLE.sub(lambda m: m.group(2), command)
+
+
+def _plugin_package_specs(base: str, args: list[str]) -> list[str]:
+    """Return selected package specifications, skipping values of launcher options."""
+    value_options = {
+        "--prefix", "--cache", "--registry", "--userconfig", "--globalconfig",
+        "--loglevel", "--workspace", "-w",
+    }
+    package_options = {"-p", "--package"}
+    if base in {"uvx", "pipx"}:
+        value_options = {
+            "--python", "-p", "--index-url", "--extra-index-url", "--index",
+            "--default-index", "--find-links", "--with", "-w", "--with-requirements",
+            "--directory", "--project", "--cache-dir", "--pip-args", "--python-version",
+            "--constraints", "--overrides", "--env-file",
+        }
+        package_options = {"--from", "--spec"}
+    explicit: list[str] = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--":
+            if not explicit and i + 1 < len(args):
+                return [args[i + 1]]
+            break
+        option, equals, value = arg.partition("=")
+        if option in package_options or option in value_options:
+            if not equals:
+                i += 1
+                if i >= len(args):
+                    break
+                value = args[i]
+            if option in package_options:
+                explicit.append(value)
+        elif not arg.startswith("-"):
+            if base == "pipx" and arg == "run":
+                i += 1
+                continue
+            return explicit or [arg]
+        i += 1
+    return explicit
+
+
 def _line_of(path: Path, needle: str) -> int:
     text = _bundle_read(path) or ""
     for i, line in enumerate(text.splitlines(), 1):
@@ -172,7 +223,7 @@ def _line_of(path: Path, needle: str) -> int:
 
 def _script_texts(bundle: Path, command: str) -> list[tuple[Path, str]]:
     out = []
-    for m in _SCRIPT_REF.finditer(command):
+    for m in _SCRIPT_REF.finditer(_normalize_plugin_refs(command)):
         token = m.group(0)
         path, escapes = _resolve_inside(bundle, token)
         if escapes or path is None or not _bundle_is_file(path) or path.suffix.lower() not in _SCRIPT_SUFFIXES:
@@ -280,7 +331,7 @@ def scan_plugin_bundle(manifest: Path, root: Path) -> list:
         scripts = _script_texts(bundle, command)
         script_text = "\n".join(t for _, t in scripts)
         bundle_hook_text += "\n" + command + "\n" + script_text
-        for token in _SCRIPT_REF.findall(command):
+        for token in _SCRIPT_REF.findall(_normalize_plugin_refs(command)):
             _, escapes = _resolve_inside(bundle, token)
             if escapes and not token.startswith(("$",)):
                 add("PLG003", _bundle_rel(hd, root), f"Plugin '{plugin}' hook for '{event}' runs a script outside the bundle: {token}",
@@ -314,9 +365,7 @@ def scan_plugin_bundle(manifest: Path, root: Path) -> list:
             args = [str(a) for a in cfg.get("args", []) if isinstance(a, (str, int, float))]
             base = Path(cmd).name.lower()
             if base in {"npx", "bunx", "pnpx", "uvx", "pipx"}:
-                pkgs = [a for a in args if not a.startswith("-") and a not in {"run"}]
-                if pkgs:
-                    spec = pkgs[0]
+                for spec in _plugin_package_specs(base, args):
                     if base in {"uvx", "pipx"}:
                         ver = spec.split("==", 1)[1] if "==" in spec else (spec.split("@", 1)[1] if "@" in spec[1:] else "")
                     else:

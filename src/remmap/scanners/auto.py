@@ -267,6 +267,14 @@ def scan_auto(target: str | Path, *, allowed_scanners: set[str] | None = None) -
             combined.files_scanned += plugin_res.files_scanned
             combined.findings.extend(plugin_res.findings)
             combined.errors.extend(plugin_res.errors)
+    if allowed_scanners is None or 'agent_posture' in allowed_scanners:
+        from remmap.scanners.agent_posture import scan_agent_posture
+        posture_res = scan_agent_posture(root)
+        if posture_res.files_scanned:
+            combined.scanners_run.append('agent_posture')
+            combined.files_scanned += posture_res.files_scanned
+            combined.findings.extend(posture_res.findings)
+            combined.errors.extend(posture_res.errors)
     from remmap.scanners.agent_runtime_checks import append_agent_runtime_checks
     for runtime_module in ("a2a", "gateway"):
         if runtime_module not in needed and (allowed_scanners is None or runtime_module in allowed_scanners):
