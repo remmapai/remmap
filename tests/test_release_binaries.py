@@ -20,6 +20,7 @@ rb = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rb)
 
 ARM = "remmap-darwin-arm64"
+INCREMENTAL = "remmap-windows-x86_64.exe"
 COMMIT = "a" * 40
 TAG = "v1.2.3"
 
@@ -148,25 +149,33 @@ class Env:
         jobs = {}
         for name in rb.SPECS:
             for index, (job_name, artifact, kind, label) in enumerate(rb.candidates(name)):
-                if kind == "primary":
-                    success = name not in missing
-                    if name in failed:
-                        success = False
+                if index == 0:
+                    grouped = (
+                        {ARM, "remmap-darwin-x86_64"}
+                        if name.startswith("remmap-darwin-") else {name}
+                    )
+                    success = not grouped.intersection(set(missing) | set(failed))
+                    failure = bool(grouped.intersection(failed))
                     smoke = "Smoke-test binary (Windows)" if name.endswith(".exe") else "Smoke-test binary (Unix)"
                     steps = [
                         "Checkout repository", "Verify source matches the target release tag",
                         "Build single-file executable", smoke, "Record verified source",
                         "Upload binary artifact",
                     ]
-                    job = {
+                    if name.startswith("remmap-darwin-"):
+                        steps += [
+                            "Build arm64 binary", "Smoke-test arm64 binary (universal build)",
+                            "Extract and verify arm64 binary", "Record verified source (arm64)",
+                            "Upload arm64 binary artifact",
+                        ]
+                    jobs[job_name] = {
                         "name": job_name, "labels": [label], "status": "completed",
-                        "conclusion": "success" if success else ("failure" if name in failed else "cancelled"),
-                        "runner_id": 1 if success or name in failed else 0,
-                        "runner_name": "GitHub Actions" if success or name in failed else "",
+                        "conclusion": "success" if success else ("failure" if failure else "cancelled"),
+                        "runner_id": 1 if success or failure else 0,
+                        "runner_name": "GitHub Actions" if success or failure else "",
                         "steps": [{"name": s, "conclusion": "success"} for s in steps]
-                        if success or name in failed else [],
+                        if success or failure else [],
                     }
-                    jobs[job_name] = job
                     if success:
                         d = root / "downloaded-binaries" / artifact
                         d.mkdir(parents=True)
@@ -231,15 +240,15 @@ def env(tmp_path, monkeypatch):
     return Env(tmp_path, monkeypatch)
 
 
-PARTIAL = set(rb.SPECS) - {ARM}
+PARTIAL = set(rb.SPECS) - {INCREMENTAL}
 
 
 def test_partial_retry_and_incremental_completion(env):
-    env.execute(missing=[ARM])
+    env.execute(missing=[INCREMENTAL])
     env.assert_consistent(PARTIAL)
     before = copy.deepcopy(env.gh.data)
 
-    env.execute(missing=[ARM])
+    env.execute(missing=[INCREMENTAL])
     assert env.gh.data == before
 
     env.execute()
@@ -289,7 +298,7 @@ def test_unverified_new_binary_is_rejected(env, corruption):
 
 @pytest.mark.parametrize("asset", ["remmap-linux-x86_64", rb.SUM, rb.SIG])
 def test_tampered_existing_release_is_not_changed(env, asset):
-    env.execute(missing=[ARM])
+    env.execute(missing=[INCREMENTAL])
     ident, data = env.gh.data[asset]
     if asset == rb.SUM:
         data = data.replace(data[:1], b"f" if data[:1] != b"f" else b"e", 1)
@@ -334,7 +343,7 @@ def test_interrupted_publication_recovers(tmp_path, monkeypatch, incremental, cr
         root.mkdir()
         e = Env(root, monkeypatch)
         if incremental:
-            e.execute(missing=[ARM])
+            e.execute(missing=[INCREMENTAL])
         before = copy.deepcopy(e.gh.data)
         p = e.new_run()
         p.prepare()
@@ -350,7 +359,7 @@ def test_interrupted_publication_recovers(tmp_path, monkeypatch, incremental, cr
         for name in set(before) & set(rb.SPECS):
             assert e.gh.data[name] == before[name]
 
-        recovery = e.new_run(missing=[ARM])
+        recovery = e.new_run(missing=[INCREMENTAL])
         recovery.work.mkdir()
         recovery.recover()
         e.assert_consistent()
@@ -374,12 +383,12 @@ def test_workflow_preserves_retry_inputs_and_verification(env):
     inputs = triggers["workflow_dispatch"]["inputs"]
     assert set(inputs) == {"release_tag", "macos_fallback"}
     matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
-    assert [m for m in matrix if m["asset"] == ARM] == [
-        {"os": "macos-26", "asset": ARM, "ext": ""}
+    assert [m for m in matrix if m["os"].startswith("macos-")] == [
+        {"os": "macos-26-intel", "asset": "remmap-darwin-x86_64", "ext": ""}
     ]
-    # Every platform has one primary build, matching the publisher's selection rules.
+    # Both macOS architectures share one primary build, matching the publisher's selection rules.
     assert all(not m.get("alternate") for m in matrix)
-    expected = sorted((name.removesuffix(".exe"), spec[2]) for name, spec in rb.SPECS.items())
+    expected = sorted((name.removesuffix(".exe"), spec[2]) for name, spec in rb.SPECS.items() if name != ARM)
     assert sorted((m["asset"], m["os"]) for m in matrix) == expected
     for job in workflow["jobs"].values():
         assert "self-hosted" not in str(job["runs-on"])
@@ -392,3 +401,174 @@ def test_workflow_preserves_retry_inputs_and_verification(env):
     assert "Verify source matches the target release tag" in names
     assert "Smoke-test binary (Unix)" in names
     assert "Smoke-test binary (Windows)" in names
+
+
+def use_intel_fallback(p, primary_conclusion="cancelled"):
+    primary = next(j for j in p.gh.job_list if j["name"] == "Build (remmap-darwin-x86_64)")
+    fallback = next(j for j in p.gh.job_list if j["name"] == "Fallback macOS builds (macos-15-intel)")
+    fallback.update(conclusion="success", runner_id=2, runner_name="GitHub Actions 2",
+                    steps=copy.deepcopy(primary["steps"]))
+    for name in (ARM, "remmap-darwin-x86_64"):
+        d = p.root / "downloaded-binaries"
+        (d / ("binary-" + name)).rename(d / ("intel-fallback-binary-" + name))
+    primary["conclusion"] = primary_conclusion
+    if primary_conclusion == "cancelled":
+        primary.update(runner_id=0, runner_name="", steps=[])
+
+
+def test_automatic_intel_fallback_publishes_both_macos_binaries(env):
+    p = env.new_run()
+    use_intel_fallback(p)
+    p.prepare()
+    env.sign(p)
+    p.finish()
+    env.assert_consistent(set(rb.SPECS))
+
+
+@pytest.mark.parametrize("corruption", [
+    "Smoke-test arm64 binary (universal build)",
+    "Extract and verify arm64 binary",
+    "Record verified source (arm64)",
+    "architecture",
+    "runner",
+    "source",
+])
+def test_shared_arm64_build_requires_verification(env, corruption):
+    for fallback in (False, True):
+        p = env.new_run()
+        if fallback:
+            use_intel_fallback(p)
+        job_name = ("Fallback macOS builds (macos-15-intel)" if fallback
+                    else "Build (remmap-darwin-x86_64)")
+        job = next(j for j in p.gh.job_list if j["name"] == job_name)
+        prefix = "intel-fallback-binary-" if fallback else "binary-"
+        d = p.root / "downloaded-binaries" / (prefix + ARM)
+        if corruption == "architecture":
+            (d / ARM).write_bytes(binary("remmap-darwin-x86_64"))
+        elif corruption == "runner":
+            job["labels"] = ["ubuntu-latest"]
+        elif corruption == "source":
+            meta = json.loads((d / (ARM + ".source.json")).read_text())
+            meta["commit"] = "c" * 40
+            (d / (ARM + ".source.json")).write_text(json.dumps(meta))
+        else:
+            next(step for step in job["steps"] if step["name"] == corruption)["conclusion"] = "failure"
+        with pytest.raises(rb.ReleaseError):
+            p.prepare()
+
+
+@pytest.mark.parametrize("state,expected", [
+    ("success", "false"),
+    ("unavailable", "true"),
+    ("build_failure", None),
+    ("cancelled_after_start", None),
+    ("timed_out", None),
+])
+def test_macos_recovery_only_retries_unavailable_runner(tmp_path, monkeypatch, state, expected):
+    import os
+    import sys
+
+    yaml = pytest.importorskip("yaml")
+    workflow = yaml.safe_load((ROOT / ".github/workflows/binaries.yml").read_text())
+    script = workflow["jobs"]["macos-recovery-check"]["steps"][0]["run"]
+    code = script.split("python3 - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    job = {
+        "name": "Build (remmap-darwin-x86_64)", "status": "completed",
+        "conclusion": "success", "runner_id": 1, "runner_name": "GitHub Actions",
+        "steps": [{"name": "Build single-file executable", "conclusion": "success"}],
+    }
+    if state == "unavailable":
+        job.update(conclusion="cancelled", runner_id=0, runner_name="", steps=[])
+    elif state == "build_failure":
+        job["conclusion"] = "failure"
+    elif state == "cancelled_after_start":
+        job["conclusion"] = "cancelled"
+    elif state == "timed_out":
+        job["conclusion"] = "timed_out"
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_RUN_ID", "1")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "remmapai/remmap")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(subprocess, "check_output", lambda args: json.dumps({"jobs": [job]}).encode())
+    if expected is None:
+        with pytest.raises(SystemExit):
+            exec(compile(code, "recovery-check", "exec"), {})
+        assert not output.exists()
+    else:
+        exec(compile(code, "recovery-check", "exec"), {})
+        assert output.read_text() == f"retry={expected}\n"
+
+
+def test_shared_macos_workflow_steps_match_publisher():
+    yaml = pytest.importorskip("yaml")
+    workflow = yaml.safe_load((ROOT / ".github/workflows/binaries.yml").read_text())
+    jobs = workflow["jobs"]
+    for key in ("build", "macos-intel-fallback"):
+        job = jobs[key]
+        assert job["timeout-minutes"] <= 20
+        names = [s["name"] for s in job["steps"]]
+        assert names.index("Smoke-test arm64 binary (universal build)") < names.index("Extract and verify arm64 binary")
+        assert names.index("Extract and verify arm64 binary") < names.index("Record verified source (arm64)")
+        assert names.index("Record verified source (arm64)") < names.index("Upload arm64 binary artifact")
+    assert {"macos-recovery-check", "macos-intel-fallback"}.issubset(jobs["release-binaries"]["needs"])
+    assert rb.candidates(ARM)[1][0] == jobs["macos-intel-fallback"]["name"]
+
+    uploads = {
+        s["with"]["name"] for s in jobs["macos-intel-fallback"]["steps"]
+        if s["name"].startswith("Upload ")
+    }
+    assert uploads == {rb.candidates(ARM)[1][1], rb.candidates("remmap-darwin-x86_64")[1][1]}
+
+    for step in jobs["build"]["steps"]:
+        if step["name"] in {
+            "Build arm64 binary", "Smoke-test arm64 binary (universal build)",
+            "Extract and verify arm64 binary", "Record verified source (arm64)",
+            "Upload arm64 binary artifact",
+        }:
+            assert step["if"] == "matrix.asset == 'remmap-darwin-x86_64'"
+
+
+@pytest.mark.parametrize("corruption", [None, "truncated", "slice"])
+def test_arm64_extraction_validates_universal_binary(tmp_path, monkeypatch, corruption):
+    import sys
+    import types
+
+    yaml = pytest.importorskip("yaml")
+    workflow = yaml.safe_load((ROOT / ".github/workflows/binaries.yml").read_text())
+    step = next(s for s in workflow["jobs"]["build"]["steps"]
+                if s["name"] == "Extract and verify arm64 binary")
+    code = step["run"].split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    intel = binary("remmap-darwin-x86_64")
+    arm = binary(ARM)
+    header = bytearray(bytes.fromhex("cafebabe") + struct.pack(">I", 2))
+    header += struct.pack(">IIIII", 0x01000007, 3, 48, len(intel), 0)
+    header += struct.pack(">IIIII", 0x0100000C, 0, 48 + len(intel), len(arm), 0)
+    data = bytes(header) + intel + (intel if corruption == "slice" else arm)
+    if corruption == "truncated":
+        data = data[:-10]
+    (tmp_path / "dist-bin").mkdir()
+    path = tmp_path / "dist-bin" / ARM
+    path.write_bytes(data)
+    monkeypatch.chdir(tmp_path)
+
+    class Archive:
+        def __init__(self, filename):
+            self.toc = {"Python": ("Python", 0, 0, 0, 0, "b")}
+        def extract(self, name):
+            return arm
+
+    package = types.ModuleType("PyInstaller")
+    archive = types.ModuleType("PyInstaller.archive")
+    readers = types.ModuleType("PyInstaller.archive.readers")
+    readers.CArchiveReader = Archive
+    monkeypatch.setitem(sys.modules, "PyInstaller", package)
+    monkeypatch.setitem(sys.modules, "PyInstaller.archive", archive)
+    monkeypatch.setitem(sys.modules, "PyInstaller.archive.readers", readers)
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0))
+    if corruption:
+        with pytest.raises(SystemExit):
+            exec(compile(code, "extract-arm64", "exec"), {})
+        assert path.read_bytes() == data
+    else:
+        exec(compile(code, "extract-arm64", "exec"), {})
+        assert path.read_bytes() == arm

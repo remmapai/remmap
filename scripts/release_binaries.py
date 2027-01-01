@@ -28,7 +28,7 @@ SLSA = "https://slsa.dev/provenance/v1"
 ASSOCIATION = "https://github.com/remmapai/remmap/attestations/binary-release/v1"
 
 SPECS = {
-    "remmap-darwin-arm64": ("mach", 0x0100000C, "macos-26"),
+    "remmap-darwin-arm64": ("mach", 0x0100000C, "macos-26-intel"),
     "remmap-darwin-x86_64": ("mach", 0x01000007, "macos-26-intel"),
     "remmap-linux-arm64": ("elf", 183, "ubuntu-24.04-arm"),
     "remmap-linux-x86_64": ("elf", 62, "ubuntu-24.04"),
@@ -130,8 +130,17 @@ def unavailable(job):
 
 def candidates(name):
     asset = name.removesuffix(".exe")
-    result = [(f"Build ({asset})", "binary-" + asset, "primary", SPECS[name][2])]
+    if name == "remmap-darwin-arm64":
+        result = [("Build (remmap-darwin-x86_64)", "binary-" + asset, "shared-arm", SPECS[name][2])]
+    else:
+        result = [(f"Build ({asset})", "binary-" + asset, "primary", SPECS[name][2])]
     if name.startswith("remmap-darwin-"):
+        result.append((
+            "Fallback macOS builds (macos-15-intel)",
+            "intel-fallback-binary-" + asset,
+            "shared-arm" if name.endswith("arm64") else "primary",
+            "macos-15-intel",
+        ))
         result.append((
             "Fallback macOS builds (xcode-27)",
             "fallback-binary-" + asset,
@@ -150,6 +159,20 @@ def candidate_status(job, kind, name):
         return "skipped"
     if unavailable(job):
         return "unavailable"
+    if kind == "shared-arm":
+        required = [
+            "Checkout repository",
+            "Build arm64 binary",
+            "Smoke-test arm64 binary (universal build)",
+            "Extract and verify arm64 binary",
+            "Record verified source (arm64)",
+            "Upload arm64 binary artifact",
+        ]
+        if conclusion == "success":
+            require(all(steps.get(s) == "success" for s in required),
+                    f"Build job lacks required verification steps: {job['name']}")
+            return "success"
+        return "failed"
     if kind == "primary":
         smoke = "Smoke-test binary (Windows)" if name.endswith(".exe") else "Smoke-test binary (Unix)"
         required = [
