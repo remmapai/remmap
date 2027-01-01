@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Multi-turn agent scenarios (RTM006-RTM010)**: opt-in offline evaluation of built-in reference simulations and recorded conversations with configurable CI thresholds and text, JSON, JUnit, and SARIF output.
 - **Context compression opportunities (OPT029-OPT032)**: estimates token savings from repeated instructions, routine logs, excess whitespace, and instructions shared across prompt files. These checks are part of the optimization and finops modules.
 - **Local agent inventory**: the opt-in, read-only `remmap inventory` command lists user-level agent clients, MCP servers, skills, and plugins at known locations and runs existing security checks locally with redacted output.
 - **Session intent analysis (TRC027-TRC029)**: compares agent tool calls with explicitly declared session limits for tools, read-only operation, and destination domains. These checks are part of the trace scanner in the ai-security module.

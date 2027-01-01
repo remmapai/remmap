@@ -722,6 +722,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_threats.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output.")
     p_red.add_argument("target", nargs="?", default=".", help="File or directory to probe (default: .).")
     _add_common_flags(p_red)
+    from remmap.redteam_scenarios import add_scenario_arguments
+
+    add_scenario_arguments(p_red)
 
     p_rules = sub.add_parser("rules", help="List built-in RemMap security & optimization rules and OWASP/ATLAS mappings.")
     p_rules.add_argument("--scanner", default=None, help="Filter rules by scanner name.")
@@ -958,6 +961,12 @@ def _handle_watch(args: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.subcommand == "redteam":
+        from remmap.redteam_scenarios import is_scenario_command, run_scenario_command
+
+        if is_scenario_command(args):
+            return run_scenario_command(args)
 
     if args.subcommand == "inventory":
         from remmap.inventory import run_inventory_command

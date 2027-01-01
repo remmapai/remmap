@@ -238,6 +238,8 @@ To list user-level agent clients, MCP servers, skills, and plugins and check the
 
 To estimate token savings from repeated instructions, routine logs, and excess whitespace in prompts, see [context compression opportunities](docs/CONTEXT-COMPRESSION.md).
 
+To evaluate multi-turn agent conversations offline and gate CI on configurable thresholds, see [multi-turn agent scenarios](docs/REDTEAM-SCENARIOS.md) (`RTM006`–`RTM010`).
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

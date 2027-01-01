@@ -398,7 +398,7 @@ def test_mcp007_reports_exact_line_number_in_json(tmp_path: Path) -> None:
 def test_skl038_floating_latest_package_execution(tmp_path: Path) -> None:
     assert "SKL038" in RULES
     assert RULES["SKL038"].severity == Severity.LOW
-    assert len(RULES) == 956
+    assert len(RULES) == 961
 
     skill = tmp_path / "SKILL.md"
     skill.write_text(
