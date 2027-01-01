@@ -101,13 +101,19 @@ MODULES: dict[str, RemMapModule] = {
         scanners=("identity_audit",),
         category="AI Security",
     ),
+    "deps-behavior": RemMapModule(
+        name="deps-behavior",
+        description="Opt-in offline behavioral checks for AI, MCP, and agent package installation hooks (PBH001-PBH005).",
+        scanners=("package_behavior",),
+        category="AI Security",
+    ),
 }
 
 PROFILES: dict[str, tuple[str, ...]] = {
     "agent": ("ai-security", "finops", "redteam"),
     "enterprise": ("ai-security", "infra", "supply-chain", "deps", "secrets", "compliance", "network"),
     "network": ("network", "infra"),
-    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity"}),
+    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior"}),
 }
 
 

@@ -287,6 +287,12 @@ Run `remmap scan . --modules agent-identity` to audit agent and MCP identities, 
 See [agent identity posture](docs/AGENT-IDENTITY.md) for supported settings.
 This module is excluded from default scans and preset profiles.
 
+### AI package installation behavior
+
+Run `remmap scan . --modules deps,deps-behavior` to check dependency manifests together with installation behavior of AI, MCP, and agent packages (PBH001-PBH005).
+See [AI package installation behavior](docs/PACKAGE-BEHAVIOR.md) for supported packages.
+This module is excluded from default scans and preset profiles.
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

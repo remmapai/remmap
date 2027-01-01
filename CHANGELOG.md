@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **AI package installation behavior (PBH001-PBH005)**: opt-in `deps-behavior` module checks npm and Python installation hooks of AI, MCP, and agent packages for network access, command execution, encoded payloads, credential collection, and binary downloads. Enable with `remmap scan . --modules deps-behavior`.
 - **Agent identity posture (NHI001-NHI005)**: opt-in `agent-identity` module checks agent and MCP configurations and Python applications for shared service credentials, unrestricted token delegation, non-expiring or long-lived tokens, unverifiable signed-identity claims, and subagents inheriting all parent credentials. Enable with `remmap scan . --modules agent-identity`.
 - **Runtime response actions (GRD011-GRD013)**: opt-in ToolGuard and stdio MCP proxy controls add per-call approval hooks, per-session circuit breakers for denied or failed calls and call-rate limits, and file or environment kill switches. The opt-in `response-actions` module reports agent configurations that grant destructive tools without these controls.
 - **Memory and RAG store audits (MEM001-MEM007)**: opt-in `memory` module audits local JSON, JSONL, Markdown memory files, and vector store export metadata for instruction-like content, missing provenance, unverified or stale entries, unbounded retention, unscoped sharing, and unreviewed retrieval writeback. It also checks Python code for direct retrieval writeback. Enable with `remmap scan . --modules memory`.

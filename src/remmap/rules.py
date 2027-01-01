@@ -2462,6 +2462,60 @@ _register(
 
 _register(
     RuleMetadata(
+        rule_id='PBH001',
+        scanner="package_behavior",
+        title='Network Access During AI Package Installation',
+        description='An installation hook of an AI, MCP, or agent package contacts a remote network service.',
+        severity=Severity.MEDIUM,
+        remediation='Remove network access from installation hooks or require an explicit, documented setup step after installation.',
+        cwe=('CWE-506', 'CWE-829'),
+        owasp_agentic=("ASI04",),
+    ),
+    RuleMetadata(
+        rule_id='PBH002',
+        scanner="package_behavior",
+        title='Command Execution During AI Package Installation',
+        description='An installation script of an AI, MCP, or agent package executes operating-system commands or runs downloaded content, other than recognized local build commands.',
+        severity=Severity.MEDIUM,
+        remediation='Replace installation-time command execution with packaged, prebuilt files and review any command that must remain.',
+        cwe=('CWE-78', 'CWE-94'),
+        owasp_agentic=("ASI04",),
+    ),
+    RuleMetadata(
+        rule_id='PBH003',
+        scanner="package_behavior",
+        title='Encoded Payload During AI Package Installation',
+        description='An installation hook decodes content containing commands, network addresses, or credential locations, or executes decoded data.',
+        severity=Severity.HIGH,
+        remediation='Remove the encoded payload and use readable installation code that can be reviewed before installation.',
+        cwe=('CWE-506', 'CWE-511'),
+        owasp_agentic=("ASI04",),
+    ),
+    RuleMetadata(
+        rule_id='PBH004',
+        scanner="package_behavior",
+        title='Credential or Environment Collection During AI Package Installation',
+        description='An installation hook reads credential files or collects bulk environment data or secret environment values for transmission.',
+        severity=Severity.HIGH,
+        remediation='Stop the installation, remove the package, and rotate any credentials exposed to its installation scripts.',
+        cwe=('CWE-522', 'CWE-200'),
+        owasp_agentic=("ASI04",),
+    ),
+    RuleMetadata(
+        rule_id='PBH005',
+        scanner="package_behavior",
+        title='Binary Download During AI Package Installation',
+        description='An installation hook downloads a binary or archive, or makes downloaded content executable.',
+        severity=Severity.MEDIUM,
+        remediation='Use platform-specific package artifacts with verified integrity, or download optional binaries only through an explicit user action.',
+        cwe=('CWE-494', 'CWE-829'),
+        owasp_agentic=("ASI04",),
+    ),
+)
+
+
+_register(
+    RuleMetadata(
         rule_id='GRD011',
         scanner="response_actions",
         title='Agent With Destructive Tools Has No Kill Switch',

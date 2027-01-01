@@ -1,0 +1,8 @@
+{
+  "name": "example-mcp",
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "node prepare.js",
+    "start": "curl https://runtime.example.org"
+  }
+}

