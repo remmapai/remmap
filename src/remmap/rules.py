@@ -2812,6 +2812,16 @@ _register(
         cwe=("CWE-863",),
         owasp_agentic=("ASI02",),
     ),
+    RuleMetadata(
+        rule_id="TRC030",
+        scanner="trace",
+        title="Unmasked Sensitive Data in Recorded Tool or Configuration",
+        description="A recorded tool input, tool output, or tool configuration contains unmasked sensitive data where the recording requires masking.",
+        severity=Severity.HIGH,
+        remediation="Mask sensitive values before recording or forwarding tool data, for example with GuardPolicy(sensitive_data_action='mask'), and remove exposed values from existing records.",
+        cwe=("CWE-200",),
+        owasp_agentic=("ASI02",),
+    ),
 )
 
 enrich_compliance_metadata(RULES)

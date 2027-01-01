@@ -12,6 +12,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Sequence
 
+from remmap._data_masking import MaskingError
 from remmap.embed import Decision, Policy
 from remmap.middleware.core import ToolGuard
 from remmap.middleware.policy import GuardPolicy, GuardViolation
@@ -333,9 +334,46 @@ class LangChainToolGuard:
             return str(request.get("name", "unknown_tool")), request.get("args", request.get("arguments"))
         return str(getattr(request, "name", "unknown_tool")), getattr(request, "args", None)
 
+    def _masking_request(self, request: Any) -> Any:
+        """Copy a framework request with masked tool arguments."""
+        masker = self.guard._new_masker()
+        if isinstance(request, dict):
+            return masker.mask(request)
+        tc = getattr(request, "tool_call", None)
+        if isinstance(tc, dict):
+            masked = masker.mask(tc)
+            if masked is tc:
+                return request
+            override = getattr(request, "override", None)
+            if callable(override):
+                return override(tool_call=masked)
+            raise MaskingError("Framework request cannot be copied with masked tool data.")
+        masked_request = masker.mask(request)
+        if masked_request is not request:
+            return masked_request
+        _, args = self._parse_request(request)
+        before = sum(masker.counts.values())
+        masker.mask(args)
+        if sum(masker.counts.values()) != before:
+            raise MaskingError("Framework request cannot be copied with masked tool data.")
+        return request
+
+    def _needs_input_masking(self) -> bool:
+        policy = self.guard.policy
+        return policy.sensitive_data_action == "mask" and "input" in policy.sensitive_data_directions
+
     def wrap_tool_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
         """LangGraph / LangChain v1 synchronous wrap_tool_call middleware hook."""
         tool_name, tool_args = self._parse_request(request)
+        if self._needs_input_masking():
+            original_handler = handler
+
+            def masked_handler(req: Any) -> Any:
+                if isinstance(request, dict):
+                    return original_handler(req)
+                return original_handler(self._masking_request(request))
+
+            handler = masked_handler
         return self.guard.call(
             tool_name,
             handler,
@@ -347,6 +385,15 @@ class LangChainToolGuard:
     async def awrap_tool_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
         """LangGraph / LangChain v1 asynchronous awrap_tool_call middleware hook."""
         tool_name, tool_args = self._parse_request(request)
+        if self._needs_input_masking():
+            original_handler = handler
+
+            def masked_handler(req: Any) -> Any:
+                if isinstance(request, dict):
+                    return original_handler(req)
+                return original_handler(self._masking_request(request))
+
+            handler = masked_handler
         return await self.guard.acall(
             tool_name,
             handler,
@@ -499,6 +546,9 @@ class CrewAIToolGuard:
         dec = self.guard.evaluate_output(name, result, framework="crewai")
         if dec.verdict == "deny" and raise_on_deny:
             raise GuardViolation(dec, tool_name=name, phase="output")
+        policy = self.guard.policy
+        if policy.sensitive_data_action == "mask" and "output" in policy.sensitive_data_directions:
+            return self.guard._new_masker().mask(result)
         return result
 
 

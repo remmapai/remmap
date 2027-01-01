@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from remmap._data_masking import MaskingError, mask_sensitive_data
 from remmap.middleware.adapters import (
     ClaudeAgentGuard,
     CrewAIToolGuard,
@@ -45,6 +46,7 @@ __all__ = [
     "LangChainCallbackGuard",
     "LangChainToolGuard",
     "MCPToolGuard",
+    "MaskingError",
     "MemoryAuditSink",
     "OcsfAuditSink",
     "OpenAIAgentsGuard",
@@ -54,6 +56,7 @@ __all__ = [
     "extract_urls",
     "guard_tool",
     "inspect_url_ssrf",
+    "mask_sensitive_data",
     "scan_prompt_injection",
     "scan_secrets",
     "wrap_crewai_tool",

@@ -240,6 +240,8 @@ To estimate token savings from repeated instructions, routine logs, and excess w
 
 To evaluate multi-turn agent conversations offline and gate CI on configurable thresholds, see [multi-turn agent scenarios](docs/REDTEAM-SCENARIOS.md) (`RTM006`–`RTM010`).
 
+To mask secrets and personal data in tool inputs and outputs and check recorded tool calls for unmasked values, see [sensitive-data masking](docs/TOOL-DATA-MASKING.md) (`TRC030`).
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

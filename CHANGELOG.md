@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Sensitive-data masking in tool calls (TRC030)**: opt-in `GuardPolicy(sensitive_data_action="mask")` replaces secrets and personal-data patterns in tool inputs and outputs; the opt-in trace rule flags recorded tool data and configurations that contain unmasked sensitive values.
 - **Multi-turn agent scenarios (RTM006-RTM010)**: opt-in offline evaluation of built-in reference simulations and recorded conversations with configurable CI thresholds and text, JSON, JUnit, and SARIF output.
 - **Context compression opportunities (OPT029-OPT032)**: estimates token savings from repeated instructions, routine logs, excess whitespace, and instructions shared across prompt files. These checks are part of the optimization and finops modules.
 - **Local agent inventory**: the opt-in, read-only `remmap inventory` command lists user-level agent clients, MCP servers, skills, and plugins at known locations and runs existing security checks locally with redacted output.

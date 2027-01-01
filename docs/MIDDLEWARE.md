@@ -86,6 +86,11 @@ hooks = guard.hooks_dict()  # Pass directly to ClaudeAgentOptions(hooks=hooks)
 
 For Anthropic tool-use loops, use `guard.dispatch_tool_use(tool_use_block, tool_registry)` (or `adispatch_tool_use`).
 
+## Sensitive-Data Masking
+
+Set `GuardPolicy(sensitive_data_action="mask")` to replace secrets and personal-data patterns in tool inputs and outputs.
+See [sensitive-data masking](TOOL-DATA-MASKING.md) for category selection, custom fields, and the related `TRC030` trace rule.
+
 ## Audit Sinks & SIEM Integration
 
 ```python

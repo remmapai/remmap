@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlparse
 
+from remmap._data_masking import CATEGORIES as _MASK_CATEGORIES
+from remmap._data_masking import Masker
 from remmap._runtime_hardening import collapse_padding, scan_text_hardening_findings
 from remmap.embed import Decision, Policy, redact_secrets
 from remmap.models import Finding, Severity
@@ -77,6 +79,10 @@ class GuardPolicy:
     max_arg_chars: int = 100_000
     log_file: str | None = None
     log_format: Literal["jsonl", "ocsf"] = "jsonl"
+    sensitive_data_action: str = "none"
+    sensitive_data_directions: tuple[str, ...] = ("input", "output")
+    sensitive_data_categories: tuple[str, ...] = _MASK_CATEGORIES
+    sensitive_fields: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         self.mode = normalize_mode(self.mode)
@@ -85,6 +91,20 @@ class GuardPolicy:
         self.ignore_rules = {str(r).strip().upper() for r in self.ignore_rules if str(r).strip()}
         if self.log_format not in ("jsonl", "ocsf"):
             self.log_format = "jsonl"
+        if self.sensitive_data_action not in ("none", "mask"):
+            raise ValueError("sensitive_data_action must be 'none' or 'mask'")
+        for attr in ("sensitive_data_directions", "sensitive_data_categories", "sensitive_fields"):
+            value = getattr(self, attr)
+            if not isinstance(value, (list, tuple, set, frozenset)) or not all(
+                isinstance(item, str) for item in value
+            ):
+                raise ValueError(f"{attr} must be a collection of strings")
+            setattr(self, attr, tuple(value))
+        if not self.sensitive_data_directions or not set(self.sensitive_data_directions) <= {
+            "input", "output"
+        }:
+            raise ValueError("sensitive_data_directions must contain 'input' or 'output'")
+        Masker(self.sensitive_data_categories, self.sensitive_fields)
 
     @property
     def is_enforce(self) -> bool:
@@ -149,6 +169,8 @@ class GuardPolicy:
             "check_prompt_injection_input", "check_prompt_injection_output",
             "check_dangerous_commands", "fail_on", "on_error",
             "ignore_rules", "max_arg_chars", "log_file", "log_format",
+            "sensitive_data_action", "sensitive_data_directions",
+            "sensitive_data_categories", "sensitive_fields",
         }
         filtered = {k: v for k, v in raw.items() if k in allowed_keys}
         if "blocked_schemes" in filtered and isinstance(filtered["blocked_schemes"], list):

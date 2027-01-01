@@ -10,6 +10,7 @@ from typing import Any
 from remmap.models import Finding, ScanResult
 from remmap.rules import make_finding
 from remmap.scanners.trace_intent import has_session_intent, intent_findings
+from remmap.scanners.trace_masking import has_data_masking, masking_findings
 from remmap.scanners.common import (
     deduplicate_findings,
     has_hardcoded_secret,
@@ -111,7 +112,7 @@ def is_trace_file(path: Path, text: str | None = None) -> bool:
         if named:
             return True
         for obj in sample_objs:
-            if has_session_intent(obj):
+            if has_session_intent(obj) or has_data_masking(obj):
                 return True
             has_role = "role" in obj and any(k in obj for k in ("content", "messages", "tool_calls", "text", "timestamp", "ts"))
             has_tool = ("tool" in obj or "tool_name" in obj) and any(
@@ -125,9 +126,9 @@ def is_trace_file(path: Path, text: str | None = None) -> bool:
         obj = json.loads(text)
     except (json.JSONDecodeError, RecursionError):
         return named
-    if _looks_like_trace_json(obj) or has_session_intent(obj):
+    if _looks_like_trace_json(obj) or has_session_intent(obj) or has_data_masking(obj):
         return True
-    if isinstance(obj, list) and any(has_session_intent(item) for item in obj[:50]):
+    if isinstance(obj, list) and any(has_session_intent(item) or has_data_masking(item) for item in obj[:50]):
         return True
     return False
 
@@ -194,6 +195,7 @@ def scan_trace(target: str | Path) -> ScanResult:
         rel = rel_target(path, root)
         events = _extract_events(text, path.suffix.lower())
         result.findings.extend(intent_findings(text, path.suffix.lower(), rel))
+        result.findings.extend(masking_findings(text, path.suffix.lower(), rel))
 
         last_tool_sig: str | None = None
         repeat_count = 0
