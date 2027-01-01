@@ -2900,6 +2900,17 @@ _register(
         cwe=("CWE-200",),
         owasp_agentic=("ASI02",),
     ),
+    RuleMetadata(
+        rule_id="TRC031",
+        scanner="trace",
+        title="Agent Granted Tools Not Used in Recorded Traces",
+        description="An agent is granted tools or tool patterns that do not match any tool used by that agent in the recorded traces.",
+        severity=Severity.MEDIUM,
+        remediation="Review representative traces and restrict the agent's tools to the explicit minimal set it needs. Generate a proposed policy with remmap middleware policy.",
+        cwe=("CWE-250",),
+        owasp_agentic=("ASI02", "ASI03"),
+    ),
+
 )
 
 enrich_compliance_metadata(RULES)

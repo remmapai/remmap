@@ -86,6 +86,10 @@ hooks = guard.hooks_dict()  # Pass directly to ClaudeAgentOptions(hooks=hooks)
 
 For Anthropic tool-use loops, use `guard.dispatch_tool_use(tool_use_block, tool_registry)` (or `adispatch_tool_use`).
 
+## Generating policies from recorded traces
+
+See [least-privilege tool policies](LEAST-PRIVILEGE-POLICIES.md) to generate per-agent allowlists with `remmap middleware policy`.
+
 ## Sensitive-Data Masking
 
 Set `GuardPolicy(sensitive_data_action="mask")` to replace secrets and personal-data patterns in tool inputs and outputs.

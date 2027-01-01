@@ -244,6 +244,8 @@ To mask secrets and personal data in tool inputs and outputs and check recorded 
 
 To check coding-agent settings for permissive approval modes, unrestricted shell allowlists, and hooks that execute remote code, run `remmap scan . --only agent_posture --fail-on high`. See [coding-agent settings posture](docs/CODING-AGENT-POSTURE.md) (`AGP001`–`AGP005`).
 
+To generate per-agent tool allowlists from recorded traces, run `remmap middleware policy agent_trace.jsonl`. See [least-privilege tool policies](docs/LEAST-PRIVILEGE-POLICIES.md) (`TRC031`).
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

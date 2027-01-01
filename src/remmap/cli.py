@@ -637,6 +637,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_guard_test.add_argument("--deny-tools", nargs="*", default=None, help="Optional tool denylist glob patterns.")
     p_guard_test.add_argument("-f", "--format", choices=("text", "json", "ocsf"), default="text", help="Output format (default: text).")
 
+    from remmap.middleware.policy_generation import add_parser as add_policy_parser
+
+    add_policy_parser(guard_sub)
+
     p_site = sub.add_parser("site", help="Audit a public URL for agent-readiness, security headers, and (with --deep) TLS/DNS/DNSSEC/RPKI.")
     p_site.add_argument("url", help="Public http(s) URL or domain to check.")
     p_site.add_argument("--deep", action="store_true", help="Run deep TLS cert/protocol, SPF, DMARC, CAA, DNSSEC, and BGP RPKI ROA checks.")
@@ -1037,6 +1041,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
 
     if args.subcommand == "middleware":
+        if args.guard_action == "policy":
+            from remmap.middleware.policy_generation import run as run_policy_generation
+
+            return run_policy_generation(args)
         from remmap.middleware.cli_cmd import run_guard_init, run_guard_test
 
         if args.guard_action == "init":

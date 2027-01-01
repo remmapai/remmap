@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Least-privilege tool policy generation (TRC031)**: `remmap middleware policy` generates per-agent GuardPolicy allowlists offline from recorded traces, and the trace scanner flags declared tool grants that an agent did not use.
 - **Coding-agent settings posture (AGP001-AGP005)**: audits per-client settings for Claude Code, Cursor, Codex, Gemini CLI, VS Code, GitHub Copilot, and OpenCode for permissive permission modes, unrestricted allowlists, hooks that execute remote code, broad trust, and weakened runtime safeguards. Run with `remmap scan . --only agent_posture`, or include it in the ai-security module.
 - **Sensitive-data masking in tool calls (TRC030)**: opt-in `GuardPolicy(sensitive_data_action="mask")` replaces secrets and personal-data patterns in tool inputs and outputs; the opt-in trace rule flags recorded tool data and configurations that contain unmasked sensitive values.
 - **Multi-turn agent scenarios (RTM006-RTM010)**: opt-in offline evaluation of built-in reference simulations and recorded conversations with configurable CI thresholds and text, JSON, JUnit, and SARIF output.

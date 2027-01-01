@@ -1,0 +1,7 @@
+{"type":"tool_grants","agent":"reader","tools":["read_file","search_docs","delete_file"]}
+{"type":"tool_call","agent":"reader","tool":"search_docs","arguments":{"query":"private-example-value"}}
+{"type":"tool_call","agent":"reader","tool":"read_file"}
+{"type":"tool_call","agent":"reader","tool":"delete_file","status":"blocked"}
+{"type":"tool_call","agent":"writer","tool":"read_file"}
+{"type":"tool_call","agent":"writer","tool":"write_file"}
+{"type":"tool_grants","agent":"idle","tools":["write_file"]}
