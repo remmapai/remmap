@@ -1,0 +1,4 @@
+llm_gateway:
+  public: true
+  per_user_budget: 10
+  per_session_budget: 2

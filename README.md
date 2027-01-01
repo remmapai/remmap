@@ -293,6 +293,12 @@ Run `remmap scan . --modules deps,deps-behavior` to check dependency manifests t
 See [AI package installation behavior](docs/PACKAGE-BEHAVIOR.md) for supported packages.
 This module is excluded from default scans and preset profiles.
 
+### Cost anomaly and denial-of-wallet detection
+
+Run `remmap scan . --modules finops,cost-anomalies` to check recorded AI spending, request handlers, and gateway spending limits (TRC032-TRC037).
+See [cost anomaly detection](docs/COST-ANOMALIES.md) for supported inputs and thresholds.
+This module is excluded from default scans and preset profiles.
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

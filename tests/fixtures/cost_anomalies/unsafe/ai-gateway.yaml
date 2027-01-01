@@ -1,0 +1,3 @@
+llm_gateway:
+  public: true
+  max_budget: 100

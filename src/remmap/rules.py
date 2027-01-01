@@ -2462,6 +2462,70 @@ _register(
 
 _register(
     RuleMetadata(
+        rule_id="TRC032",
+        scanner="cost_anomalies",
+        title="AI Spending Spike Above Session Baseline",
+        description="A recorded AI model or tool call costs or consumes at least five times the rolling baseline of equivalent calls in the same session, and exceeds a minimum absolute amount.",
+        severity=Severity.MEDIUM,
+        remediation="Stop or review the session, reduce the request size, and enforce a per-session budget before further calls.",
+        cwe=('CWE-400',),
+        owasp_agentic=("ASI02",),
+    ),
+    RuleMetadata(
+        rule_id="TRC033",
+        scanner="cost_anomalies",
+        title="Expensive AI Calls Repeat Without Progress",
+        description="At least three consecutive expensive calls to the same model or tool repeat without progress, based on explicit progress fields or identical inputs and outputs.",
+        severity=Severity.MEDIUM,
+        remediation="Stop retrying when calls make no progress. Cache results and require a changed strategy or human review.",
+        cwe=('CWE-835', 'CWE-400'),
+        owasp_agentic=("ASI02",),
+    ),
+    RuleMetadata(
+        rule_id="TRC034",
+        scanner="cost_anomalies",
+        title="Unbounded AI Model or Tool Fan-Out",
+        description="A request-controlled collection drives an unlimited number of AI calls, or a recorded parent starts many costly AI calls without a recorded limit.",
+        severity=Severity.HIGH,
+        remediation="Cap the number of calls before starting them and enforce a total spending budget for the request or session.",
+        cwe=('CWE-770',),
+        owasp_agentic=("ASI02",),
+    ),
+    RuleMetadata(
+        rule_id="TRC035",
+        scanner="cost_anomalies",
+        title="Untrusted Input Controls AI Spending",
+        description="Untrusted or request-controlled input determines a model, token limit, number of generations, retry count, or iteration limit without server-side validation.",
+        severity=Severity.HIGH,
+        remediation="Clamp numeric spending parameters to server-defined limits and restrict model selection to a server-side allowlist.",
+        cwe=('CWE-20', 'CWE-770'),
+        owasp_agentic=("ASI02",),
+    ),
+    RuleMetadata(
+        rule_id="TRC036",
+        scanner="cost_anomalies",
+        title="AI Gateway or Middleware Lacks Scoped Spending Caps",
+        description="A public or multi-tenant AI gateway or middleware configuration has no per-user or per-session spending cap, or explicitly disables such a cap.",
+        severity=Severity.HIGH,
+        remediation="Configure enforced per-user and per-session cost or token limits, or record that an upstream service enforces them.",
+        cwe=('CWE-770',),
+        owasp_agentic=("ASI02",),
+    ),
+    RuleMetadata(
+        rule_id="TRC037",
+        scanner="cost_anomalies",
+        title="AI Token Amplification Across Linked Calls",
+        description="Linked downstream model calls consume at least ten times as many input tokens as the source output, with a minimum of 50000 input tokens.",
+        severity=Severity.MEDIUM,
+        remediation="Trim, summarize, or deduplicate context passed between model calls and limit repeated distribution of the same context.",
+        cwe=('CWE-400',),
+        owasp_agentic=("ASI02",),
+    ),
+)
+
+
+_register(
+    RuleMetadata(
         rule_id='PBH001',
         scanner="package_behavior",
         title='Network Access During AI Package Installation',
