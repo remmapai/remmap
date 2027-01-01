@@ -485,6 +485,52 @@ remmap fix --rule OPT005,OPT009,OPT010 --dry-run
 
 MIT — [remmap.com](https://remmap.com)
 
+The MIT license covers the code. The RemMap name and logo identify the official project; see [TRADEMARKS.md](TRADEMARKS.md).
+
+## Verify your download and official sources
+
+Official RemMap is published only through these channels:
+
+| Channel | Official location |
+|---|---|
+| Source code and release binaries | [github.com/remmapai/remmap](https://github.com/remmapai/remmap) and its [releases](https://github.com/remmapai/remmap/releases) (all official repositories are under [github.com/remmapai](https://github.com/remmapai)) |
+| Python package | [pypi.org/project/remmap](https://pypi.org/project/remmap/) |
+| Container image | `ghcr.io/remmapai/remmap` ([GHCR](https://github.com/remmapai/remmap/pkgs/container/remmap)) |
+| Homebrew | [github.com/remmapai/homebrew-tap](https://github.com/remmapai/homebrew-tap) (`brew install remmapai/tap/remmap`) |
+| Scoop | [github.com/remmapai/scoop-bucket](https://github.com/remmapai/scoop-bucket) (`scoop bucket add remmap https://github.com/remmapai/scoop-bucket`, then `scoop install remmap/remmap`) |
+| VS Code extension | Open VSX publisher `remmapai`: [open-vsx.org/extension/remmapai/remmap-vscode](https://open-vsx.org/extension/remmapai/remmap-vscode), and [remmap-vscode releases](https://github.com/remmapai/remmap-vscode/releases) |
+| Website | [remmap.com](https://remmap.com) |
+
+Release binaries, the Python distributions, and the container image are built by GitHub Actions in `remmapai/remmap` and carry signed [build provenance attestations](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds). Check a download with the [GitHub CLI](https://cli.github.com/) (`gh`):
+
+```bash
+# Standalone binary from a GitHub release
+gh attestation verify remmap-linux-x86_64 -R remmapai/remmap
+
+# Checksums file published with the release
+gh attestation verify SHA256SUMS.txt -R remmapai/remmap
+
+# Wheel or sdist downloaded from PyPI
+gh attestation verify remmap-0.28.4-py3-none-any.whl -R remmapai/remmap
+
+# Container image on GHCR
+gh attestation verify oci://ghcr.io/remmapai/remmap:0.28.4 -R remmapai/remmap
+```
+
+Replace the file name or version with the one you downloaded. A successful check prints that the attestation was verified and names the `remmapai/remmap` workflow that built it. If verification fails, or a copy comes from anywhere other than the channels above, do not treat it as official RemMap.
+
+The release also includes `SHA256SUMS.txt` and a keyless [Cosign](https://docs.sigstore.dev/cosign/) signature bundle, `SHA256SUMS.txt.sigstore.json`:
+
+```bash
+cosign verify-blob SHA256SUMS.txt \
+  --bundle SHA256SUMS.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/remmapai/remmap/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --check --ignore-missing SHA256SUMS.txt   # macOS: shasum -a 256 --check
+```
+
+PyPI files also carry [PyPI publish attestations](https://docs.pypi.org/attestations/), shown on each file's page on PyPI. The VS Code extension package and the SIEM detection pack downloads from the official GitHub releases carry attestations starting with their next release; verify them with `gh attestation verify <file> -R remmapai/<repository>`.
+
 ## Ecosystem Commands (v0.4.0)
 
 | Command | Purpose |
