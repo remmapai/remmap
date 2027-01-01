@@ -246,6 +246,8 @@ To check coding-agent settings for permissive approval modes, unrestricted shell
 
 To generate per-agent tool allowlists from recorded traces, run `remmap middleware policy agent_trace.jsonl`. See [least-privilege tool policies](docs/LEAST-PRIVILEGE-POLICIES.md) (`TRC031`).
 
+To apply tool policies to an existing stdio MCP server, see [local stdio MCP proxy](docs/STDIO-MCP-PROXY.md).
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

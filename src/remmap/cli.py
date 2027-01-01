@@ -640,6 +640,9 @@ def build_parser() -> argparse.ArgumentParser:
     from remmap.middleware.policy_generation import add_parser as add_policy_parser
 
     add_policy_parser(guard_sub)
+    from remmap.middleware.stdio_proxy import add_parser as add_proxy_parser
+
+    add_proxy_parser(guard_sub)
 
     p_site = sub.add_parser("site", help="Audit a public URL for agent-readiness, security headers, and (with --deep) TLS/DNS/DNSSEC/RPKI.")
     p_site.add_argument("url", help="Public http(s) URL or domain to check.")
@@ -1041,6 +1044,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
 
     if args.subcommand == "middleware":
+        if args.guard_action == "proxy":
+            from remmap.middleware.stdio_proxy import run as run_proxy
+
+            return run_proxy(args)
         if args.guard_action == "policy":
             from remmap.middleware.policy_generation import run as run_policy_generation
 

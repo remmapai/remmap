@@ -86,6 +86,10 @@ hooks = guard.hooks_dict()  # Pass directly to ClaudeAgentOptions(hooks=hooks)
 
 For Anthropic tool-use loops, use `guard.dispatch_tool_use(tool_use_block, tool_registry)` (or `adispatch_tool_use`).
 
+## Local stdio MCP proxy
+
+See [local stdio MCP proxy](STDIO-MCP-PROXY.md) to apply GuardPolicy to an unmodified stdio MCP server with `remmap middleware proxy`.
+
 ## Generating policies from recorded traces
 
 See [least-privilege tool policies](LEAST-PRIVILEGE-POLICIES.md) to generate per-agent allowlists with `remmap middleware policy`.
