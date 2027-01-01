@@ -1,0 +1,76 @@
+[
+  {
+    "name": "repeated-instructions",
+    "documents": {
+      "AGENTS.md": "# Writing\nAlways validate every uploaded document before processing its contents.\n\nReturn the final answer as a concise numbered list of recommendations.\n\nAlways validate every uploaded document before processing its contents.\n"
+    },
+    "expected": [
+      "OPT029"
+    ]
+  },
+  {
+    "name": "repeated-list-instructions",
+    "documents": {
+      "skills/review/SKILL.md": "- Always validate every uploaded document before processing its contents.\n- Never include private customer information in a generated summary.\n- Always validate every uploaded document before processing its contents.\n"
+    },
+    "expected": [
+      "OPT029"
+    ]
+  },
+  {
+    "name": "pasted-logs",
+    "documents": {
+      "system_prompt.txt": "Summarize the recent activity.\n\n[INFO] Processed document batch 1 and stored the resulting records in the archive\n[INFO] Processed document batch 2 and stored the resulting records in the archive\n[INFO] Processed document batch 3 and stored the resulting records in the archive\n[INFO] Processed document batch 4 and stored the resulting records in the archive\n[INFO] Processed document batch 5 and stored the resulting records in the archive\n[INFO] Processed document batch 6 and stored the resulting records in the archive\n[INFO] Processed document batch 7 and stored the resulting records in the archive\n[INFO] Processed document batch 8 and stored the resulting records in the archive\n[INFO] Processed document batch 9 and stored the resulting records in the archive\n[INFO] Processed document batch 10 and stored the resulting records in the archive\n[INFO] Processed document batch 11 and stored the resulting records in the archive\n[INFO] Processed document batch 12 and stored the resulting records in the archive\n"
+    },
+    "expected": [
+      "OPT030"
+    ]
+  },
+  {
+    "name": "excess-whitespace",
+    "documents": {
+      "prompts/summary.md": "Read the document.                                        Provide a summary.\n\n\n\n\n\n\n\n\nWrite in plain language.\n"
+    },
+    "expected": [
+      "OPT031"
+    ]
+  },
+  {
+    "name": "shared-short-instructions",
+    "documents": {
+      "AGENTS.md": "Always validate every uploaded document before processing its contents.\n",
+      ".github/copilot-instructions.md": "Never include private customer information in a generated summary.\n",
+      "skills/review/SKILL.md": "Always validate every uploaded document before processing its contents.\n"
+    },
+    "expected": [
+      "OPT032"
+    ]
+  },
+  {
+    "name": "combined",
+    "documents": {
+      "AGENTS.md": "Always validate every uploaded document before processing its contents.\n\nAlways validate every uploaded document before processing its contents.\n\n[INFO] Processed document batch 1 and stored the resulting records in the archive\n[INFO] Processed document batch 2 and stored the resulting records in the archive\n[INFO] Processed document batch 3 and stored the resulting records in the archive\n[INFO] Processed document batch 4 and stored the resulting records in the archive\n[INFO] Processed document batch 5 and stored the resulting records in the archive\n[INFO] Processed document batch 6 and stored the resulting records in the archive\n[INFO] Processed document batch 7 and stored the resulting records in the archive\n[INFO] Processed document batch 8 and stored the resulting records in the archive\n[INFO] Processed document batch 9 and stored the resulting records in the archive\n[INFO] Processed document batch 10 and stored the resulting records in the archive\n[INFO] Processed document batch 11 and stored the resulting records in the archive\n[INFO] Processed document batch 12 and stored the resulting records in the archive\n\nReturn the final answer as a concise numbered list of recommendations.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nNever include private customer information in a generated summary.\n",
+      "CLAUDE.md": "Return the final answer as a concise numbered list of recommendations.\n"
+    },
+    "expected": [
+      "OPT029",
+      "OPT030",
+      "OPT031",
+      "OPT032"
+    ]
+  },
+  {
+    "name": "concise-context",
+    "documents": {
+      "AGENTS.md": "# Instructions\n\n- Always validate every uploaded document before processing its contents.\n- Never include private customer information in a generated summary.\n\nReturn the final answer as a concise numbered list of recommendations.\n"
+    },
+    "expected": []
+  },
+  {
+    "name": "protected-example-and-code",
+    "documents": {
+      "AGENTS.md": "# Examples\nAlways validate every uploaded document before processing its contents.\n\nAlways validate every uploaded document before processing its contents.\n\n[INFO] Processed document batch 1 and stored the resulting records in the archive\n[INFO] Processed document batch 2 and stored the resulting records in the archive\n[INFO] Processed document batch 3 and stored the resulting records in the archive\n[INFO] Processed document batch 4 and stored the resulting records in the archive\n[INFO] Processed document batch 5 and stored the resulting records in the archive\n[INFO] Processed document batch 6 and stored the resulting records in the archive\n[INFO] Processed document batch 7 and stored the resulting records in the archive\n[INFO] Processed document batch 8 and stored the resulting records in the archive\n[INFO] Processed document batch 9 and stored the resulting records in the archive\n[INFO] Processed document batch 10 and stored the resulting records in the archive\n[INFO] Processed document batch 11 and stored the resulting records in the archive\n[INFO] Processed document batch 12 and stored the resulting records in the archive\n\n# Implementation\n```python\nAlways validate every uploaded document before processing its contents.\n\nAlways validate every uploaded document before processing its contents.\n```\n"
+    },
+    "expected": []
+  }
+]

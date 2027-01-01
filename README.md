@@ -234,6 +234,8 @@ To compare recorded agent actions with the tool, read-only, and destination limi
 
 To list user-level agent clients, MCP servers, skills, and plugins and check them locally, see [local agent inventory](docs/LOCAL-AGENT-INVENTORY.md) (`remmap inventory --allow-user-inventory`).
 
+To estimate token savings from repeated instructions, routine logs, and excess whitespace in prompts, see [context compression opportunities](docs/CONTEXT-COMPRESSION.md).
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

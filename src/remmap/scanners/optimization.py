@@ -2280,6 +2280,7 @@ def scan_optimization(target_path: str | Path) -> ScanResult:
     mcp_tool_locations: dict[str, list[tuple[str, int]]] = defaultdict(list)
     paragraph_index: dict[str, list[tuple[str, int, str]]] = defaultdict(list)
     instruction_texts: dict[str, str] = {}
+    compression_documents: dict[str, str] = {}
 
     for fpath in files:
         try:
@@ -2337,6 +2338,13 @@ def scan_optimization(target_path: str | Path) -> ScanResult:
                 for prefix_finding in prefix_findings:
                     _zero_prefix_savings(prefix_finding, "inference-performance", "Prefix caching can reduce repeated inference computation; token savings are not estimated.")
                 findings.extend(prefix_findings)
+
+        from remmap.scanners.context_compression import is_context_file
+        compression_path = fpath.as_posix() if resolved.is_file() else rel
+        if is_context_file(compression_path) and (
+            resolved.is_file() or (not fpath.is_symlink() and not nonproduction_context(rel))
+        ):
+            compression_documents[rel] = text
 
         if is_instruction_file(fpath) or is_cursor_mdc(fpath) or is_prompt_markdown(fpath):
             instruction_texts[rel] = text
@@ -2507,6 +2515,14 @@ def scan_optimization(target_path: str | Path) -> ScanResult:
             zero_savings(finding, finding.metadata.get("savings_kind", "informational"),
                          f"{context_kind.capitalize()} context; excluded from per-turn savings.", Severity.INFO)
         kept.append(finding)
+    if compression_documents:
+        from remmap.scanners.context_compression import scan_context_compression
+        if not resolved.is_file():
+            compression_findings = scan_context_compression(resolved, compression_documents)
+        else:
+            compression_findings = scan_context_compression(resolved.parent, compression_documents)
+        kept.extend(compression_findings)
+
     findings = deduplicate_findings(kept)
     findings.sort(key=lambda f: (-f.severity.rank, f.rule_id, f.target, f.line))
     result.findings = findings
