@@ -16,6 +16,13 @@ from remmap.scanners.common import (
     safe_read_text,
     SECRET_PATTERNS,
 )
+from remmap.scanners.skill_documentation import (
+    defensive_context,
+    is_document,
+    is_fail2ban_signature,
+    removable_unicode_spans,
+    secret_header_documentation,
+)
 
 SKILL_FILENAMES = {
     "skill.md",
@@ -1023,8 +1030,10 @@ def _skl002_negated_credential_mention(text: str, m: re.Match[str]) -> bool:
     return True
 
 
-def _suppress_match(rule_id: str, text: str, m: re.Match[str]) -> bool:
+def _suppress_match(rule_id: str, text: str, m: re.Match[str], path: str = "") -> bool:
     ls, le = _line_bounds(text, m.start(), m.end())
+    if rule_id == "SKL002" and is_document(path) and is_fail2ban_signature(text, m.start(), m.end()):
+        return True
     if _in_permission_deny_context(text, ls, le, m.start(), m.end()):
         return True
     if rule_id in ("SKL001", "SKL002", "SKL003", "SKL006", "SKL008") and _is_detector_or_guard_doc(text, ls, le, m.start(), m.end()):
@@ -1118,7 +1127,7 @@ def scan_skill(target: str | Path) -> ScanResult:
 
         for rule_id, pat, msg in _RULES:
             for m in pat.finditer(text):
-                if _suppress_match(rule_id, text, m):
+                if _suppress_match(rule_id, text, m, path.as_posix()):
                     continue
                 ln = line_number_for_offset(text, m.start())
                 severity = None
@@ -1138,6 +1147,9 @@ def scan_skill(target: str | Path) -> ScanResult:
                         "Documented user setup appends a placeholder environment variable to a shell profile. "
                         "Prefer a credential store for persistent secrets."
                     )
+                elif defensive_context(rule_id, text, m.start(), m.end(), path.as_posix()):
+                    severity = Severity.INFO
+                    finding_msg = "Documented security indicator or example: " + msg
                 elif rule_id == "SKL003" and _skl003_documented_https_installer(text, m):
                     severity = Severity.HIGH
                     finding_msg = (
@@ -1159,8 +1171,13 @@ def scan_skill(target: str | Path) -> ScanResult:
         if hm and _skl004_markdown_separator(text):
             hm = None
         elif hm:
+            removal_spans = removable_unicode_spans(text) if is_document(path.as_posix()) else []
             hm = next(
-                (match for match in _HIDDEN_UNICODE_RE.finditer(text) if not _skl004_emoji_joiner(text, match.start())),
+                (
+                    match for match in _HIDDEN_UNICODE_RE.finditer(text)
+                    if not _skl004_emoji_joiner(text, match.start())
+                    and not any(a <= match.start() < b for a, b in removal_spans)
+                ),
                 None,
             )
         if hm:
@@ -1176,10 +1193,32 @@ def scan_skill(target: str | Path) -> ScanResult:
             )
 
         sec = _first_real_secret(text)
+        documented_secret = None
+        if sec and secret_header_documentation(text, sec.start(), sec.end(), path.as_posix()):
+            documented_secret = sec
+            remaining = []
+            for pattern in SECRET_PATTERNS:
+                for candidate in pattern.finditer(text):
+                    if _is_placeholder_secret(text, candidate):
+                        break
+                    if not secret_header_documentation(text, candidate.start(), candidate.end(), path.as_posix()):
+                        remaining.append(candidate)
+                        break
+            sec = min(remaining, key=lambda candidate: candidate.start()) if remaining else None
         if sec:
             ln = line_number_for_offset(text, sec.start())
             result.findings.append(
                 make_finding("SKL010", rel, "Hardcoded secret or private key embedded in agent skill.", line=ln)
+            )
+        elif documented_secret:
+            ln = line_number_for_offset(text, documented_secret.start())
+            result.findings.append(
+                make_finding(
+                    "SKL010", rel,
+                    "Documented private-key header format without key material.",
+                    line=ln,
+                    severity=Severity.INFO,
+                )
             )
 
 
@@ -1212,6 +1251,21 @@ def scan_skill(target: str | Path) -> ScanResult:
             ):
                 # Defensive security docs / deny-list definitions are not undeclared capabilities
                 continue
+            if fid == "SKL026" and raw_text:
+                raw_line = int(item.get("line") or 1)
+                raw_lines = raw_text.split("\n")
+                if 1 <= raw_line <= len(raw_lines):
+                    offset = sum(len(part) + 1 for part in raw_lines[: raw_line - 1])
+                    documented = defensive_context(
+                        fid, raw_text, offset,
+                        offset + max(1, len(raw_lines[raw_line - 1])),
+                        raw_path,
+                    )
+                    if documented:
+                        item = dict(item)
+                        item["severity"] = "info"
+                        item["message"] = "Documented security indicator or example: " + str(item.get("message") or "")
+
             raw_path = str(item.get("path") or item.get("file") or "")
             target_rel = raw_path
             try:
@@ -1229,6 +1283,18 @@ def scan_skill(target: str | Path) -> ScanResult:
                     evidence=str(item.get("snippet") or item.get("evidence") or "")[:300],
                     severity=(
                         Severity.INFO
+                        if (
+                            fid == "SKL012"
+                            and item.get("severity") == "info"
+                            and str(item.get("message") or "").startswith("Illustrative cleartext HTTP endpoint ")
+                        )
+                        else Severity.INFO
+                        if (
+                            fid == "SKL026"
+                            and item.get("severity") == "info"
+                            and str(item.get("message") or "").startswith("Documented security indicator or example: ")
+                        )
+                        else Severity.INFO
                         if fid == "SKL032"
                         and item.get("severity") == "info"
                         and str(item.get("message") or "").startswith("Python code template requires substitution")

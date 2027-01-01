@@ -624,6 +624,45 @@ def _scan_yaml_file(fpath: Path, rel: str, text: str) -> list[Finding]:
     return findings
 
 
+def _is_small_output_template(lines: list[str], fence_index: int, lang: str, block_lines: list[str], tokens: int) -> bool:
+    """A compact required response format is more useful next to its output instructions."""
+    if tokens > 800 or lang not in ("json", "jsonc", "yaml", "yml"):
+        return False
+    body = "\n".join(block_lines).strip()
+    if lang in ("json", "jsonc"):
+        if not body.startswith("{") or not body.endswith("}"):
+            return False
+    elif not body or not re.search(r"(?m)^\s*[\w$\"'-]+\s*:", body):
+        return False
+
+    # Look only at the introduction immediately preceding this block.
+    seen = 0
+    for j in range(fence_index - 1, max(-1, fence_index - 6), -1):
+        line = lines[j].strip()
+        if not line:
+            continue
+        if line.startswith(_FENCE):
+            return False
+        label = re.sub(r"^#{1,6}\s*", "", line).strip("*_ :.").strip()
+        if re.fullmatch(
+            r"(?i)(?:expected |required |desired )?(?:output|response|result)"
+            r"(?: (?:format|schema|example|template|structure))?"
+            r"|(?:example|sample) (?:output|response)",
+            label,
+        ):
+            return True
+        if re.search(
+            r"(?i)\b(?:return|respond|output|emit|produce)\b.{0,80}\b"
+            r"(?:following|this)\b.{0,40}\b(?:format|schema|structure|json|yaml|template)\b",
+            line,
+        ):
+            return True
+        seen += 1
+        if line.startswith("#") or seen >= 3:
+            return False
+    return False
+
+
 def _scan_instruction_file(
     fpath: Path,
     rel: str,
@@ -763,6 +802,12 @@ def _scan_instruction_file(
                         is_data_block = data_like >= 12
                     if is_data_block:
                         block_chars = sum(len(ln) + 1 for ln in block_lines)
+                        block_tokens = block_chars // 4
+                        if block_tokens < 400 or _is_small_output_template(
+                            lines, start_line - 1, lang, block_lines, block_tokens
+                        ):
+                            i += 1
+                            continue
                         findings.append(
                             make_finding(
                                 "OPT007",

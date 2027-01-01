@@ -156,7 +156,7 @@ def test_opt006_duplicate_instruction_paragraphs(tmp_path: Path) -> None:
 
 def test_opt007_bloated_inline_data_dump(tmp_path: Path) -> None:
     fence = chr(96) * 3
-    rows = "\n".join(f'{{"id": {i}, "value": "row_{i}"}}' for i in range(45))
+    rows = "\n".join(f'{{"id": {i}, "value": "recorded_data_row_{i}", "source": "sample"}}' for i in range(45))
     bad_dir = tmp_path / "bad"
     bad_dir.mkdir()
     (bad_dir / "SKILL.md").write_text(f"# Skill\n{fence}json\n{rows}\n{fence}\n", encoding="utf-8")
@@ -526,3 +526,33 @@ def test_self_scan_remmap_zero_false_positives() -> None:
     repo_root = Path(__file__).resolve().parent.parent
     src_res = scan_optimization(repo_root / "src")
     assert src_res.findings == [], f"Unexpected self-scan findings in src/: {[(f.rule_id, f.target, f.line, f.evidence) for f in src_res.findings]}"
+
+def test_opt007_preserves_small_blocks_and_required_output_templates(tmp_path):
+    fence = chr(96) * 3
+    path = tmp_path / "SKILL.md"
+
+    def write(heading, lang, body):
+        path.write_text(f"# Skill\n\n{heading}\n\n{fence}{lang}\n{body}\n{fence}\n", encoding="utf-8")
+        return _ids(scan_optimization(tmp_path))
+
+    small = "{\n" + ",\n".join(f'  "field_{i}": "value"' for i in range(43)) + "\n}"
+    assert "OPT007" not in write("## Reference data", "json", small)
+
+    template = "{\n" + ",\n".join(f'  "field_{i}": "Describe the expected value here"' for i in range(43)) + "\n}"
+    for heading in ("**Output**:", "## Output format", "## Response schema", "Return the result in the following format:"):
+        assert "OPT007" not in write(heading, "json", template), heading
+
+    # Raw datasets and logs remain actionable under the same heading.
+    dataset = ",\n".join(f'{{"id": {i}, "value": "recorded observation number {i}"}}' for i in range(45))
+    dataset = "[\n" + dataset + "\n]"
+    assert "OPT007" in write("## Output", "json", dataset)
+    assert "OPT007" in write("## Reference data", "json", template)
+
+    logs = "\n".join(f"2026-01-01 12:00:00 INFO recorded observation number {i}" for i in range(45))
+    assert "OPT007" in write("## Output", "log", logs)
+
+    large = "{\n" + ",\n".join(f'  "field_{i}": "{"x" * 100}"' for i in range(45)) + "\n}"
+    assert "OPT007" in write("## Output", "json", large)
+
+    separated = template
+    assert "OPT007" in write("## Output\n\n## Reference data", "json", separated)

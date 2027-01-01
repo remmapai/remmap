@@ -11,6 +11,10 @@
 - **Plugin bundle scanner (PLG001-PLG003)**: reviews Cursor, Claude Code, Codex, and Antigravity plugin bundles as one trust unit, flagging risky hook commands, unpinned or plaintext plugin MCP servers, and components that escape the bundle or conflict with bundled skills. The scanner belongs to the ai-security module.
 
 ### Fixed
+- **Inline data blocks (OPT007)**: requires at least 400 estimated tokens and preserves compact structured response templates under output instructions; large templates and raw data dumps remain reported.
+- **HTTP identifiers and security examples (SKL012)**: ignores known XML, SAML, and cloud service identifiers and documented loopback addresses; reports illustrative placeholder targets in Markdown security examples as informational while retaining installation and credential-transmission findings.
+- **Credential and defensive documentation (SKL001, SKL002, SKL005, SKL006, SKL007, SKL008, SKL010, SKL026)**: ignores Fail2ban detection signatures and reports glossary definitions, diagrams, detection patterns, indicator tables, and sample forensic records as informational.
+- **Hidden character removal (SKL004)**: ignores hidden Unicode characters that occur only in literals used to remove those characters from text.
 - **MCP credential references (MCP001)**: recognizes authorization headers and paired fields that contain only environment-variable or template references.
 - **Grafana dashboard overrides (SKL018)**: ignores display-only field configuration overrides while retaining tool override findings.
 - **Mixed-script text (SKL026)**: ignores uppercase mathematical sigma and pi operators and explicitly annotated homoglyph examples in tables.

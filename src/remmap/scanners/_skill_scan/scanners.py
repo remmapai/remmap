@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import re
 from pathlib import Path
 from typing import Any
 
+from .http_documentation import (
+    DOCUMENT_HTTP_MESSAGE,
+    document_http_identifier,
+    documentation_loopback,
+    illustrative_http,
+)
 from .parser import ParseError, extract_frontmatter, parse_json_with_lines, parse_simple_yaml
 from .rules import Finding, SarifFix, make_finding
 
@@ -594,6 +601,7 @@ def _scan_text_lines(text: str, path: str, findings: list[Finding]) -> None:
         ):
             findings.append(make_finding("SKL006", "Mutable raw.githubusercontent.com '@main/@master' URL should be pinned to a commit SHA.", path, line=lno))
 
+        deferred_http = None
         for m in HTTP_URL_RE.finditer(line):
             host = m.group(1).split(":")[0].lower()
             if (
@@ -602,6 +610,8 @@ def _scan_text_lines(text: str, path: str, findings: list[Finding]) -> None:
                 and not _is_cloud_metadata_url(line, m)
                 and not host.endswith(".local")
                 and not _is_identifier_or_placeholder_http(line, m, host)
+                and not document_http_identifier(line, m)
+                and not documentation_loopback(line, m, path)
             ):
                 http_fix = SarifFix(
                     description="Upgrade cleartext http:// URL to https://.",
@@ -612,8 +622,26 @@ def _scan_text_lines(text: str, path: str, findings: list[Finding]) -> None:
                     inserted_text="https://",
                     uri=path,
                 )
+                if illustrative_http(lines, lno, m, path):
+                    illustrative = replace(
+                        make_finding(
+                            "SKL007",
+                            f"{DOCUMENT_HTTP_MESSAGE}'http://{host}' in a security example; use HTTPS when substituting a real endpoint.",
+                            path,
+                            line=lno,
+                        ),
+                        severity="info",
+                    )
+                    # Keep scanning this line so another, actionable endpoint is not hidden.
+                    deferred_http = deferred_http or illustrative
+                    continue
+                if deferred_http is not None:
+                    # A higher-severity endpoint on the same line is the relevant finding.
+                    deferred_http = None
                 findings.append(make_finding("SKL007", f"Cleartext external HTTP endpoint 'http://{host}' detected; use HTTPS.", path, line=lno, fix=http_fix))
                 break
+        if deferred_http is not None:
+            findings.append(deferred_http)
         tls_m = TLS_DISABLE_RE.search(line)
         if (
             tls_m
