@@ -427,6 +427,327 @@ def _strip_js_comments_preserve_lines(source: str) -> str:
     return "".join(out)
 
 
+_JS_GLOBALS = {"window", "globalThis", "global", "self", "top", "parent", "frames"}
+_JS_REGEX_LITERAL = r"/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/[dgimsuyv]*"
+_JS_REGEX_CTOR = r"(?:new\s+)?RegExp\s*\((?:[^()\n;]|\([^()\n;]*\))*\)"
+
+
+def _js_mask_literals(source: str) -> str:
+    """Mask literal string text while preserving offsets, regex literals, and template expressions."""
+    out = list(source)
+    n = len(source)
+    bt = chr(96)
+    templates: list[int] = []
+    uncertain = [False]
+
+    def hide(a: int, b: int) -> None:
+        for k in range(a, min(b, n)):
+            if source[k] != "\n":
+                out[k] = " "
+
+    def template(i: int) -> int:
+        while i < n:
+            c = source[i]
+            if c == "\\":
+                hide(i, i + 2)
+                i += 2
+                continue
+            if c == bt:
+                return i + 1
+            if c == "$" and i + 1 < n and source[i + 1] == "{":
+                templates.append(0)
+                return i + 2
+            hide(i, i + 1)
+            i += 1
+        uncertain[0] = True
+        return i
+
+    i = 0
+    prev = ""
+    prev_end = 0
+    while i < n:
+        c = source[i]
+        if c in "'\"":
+            j = i + 1
+            closed = False
+            while j < n and source[j] != "\n":
+                if source[j] == "\\":
+                    j += 2
+                    continue
+                if source[j] == c:
+                    closed = True
+                    break
+                j += 1
+            if closed:
+                hide(i + 1, j)
+                i = j + 1
+            else:
+                # Uncertain lexical state: retain the original text.
+                return source
+            prev = c
+            prev_end = i
+            continue
+        if c == bt:
+            i = template(i + 1)
+            prev = bt
+            prev_end = i
+            continue
+        if templates and c == "{":
+            templates[-1] += 1
+        elif templates and c == "}":
+            if templates[-1] == 0:
+                templates.pop()
+                i = template(i + 1)
+                prev = bt
+                prev_end = i
+                continue
+            templates[-1] -= 1
+        if c == "/" and i + 1 < n and source[i + 1] not in "/*":
+            allowed = not prev or prev in "([{:;,=!?&|+-*%^~<>}"
+            if not allowed and (prev.isalnum() or prev in "_$"):
+                k = prev_end
+                while k > 0 and (source[k - 1].isalnum() or source[k - 1] in "_$") and prev_end - k < 12:
+                    k -= 1
+                allowed = source[k:prev_end] in {"return", "case", "throw", "typeof", "void", "delete", "yield", "await", "in", "of"}
+            if allowed:
+                j = i + 1
+                in_class = False
+                closed = False
+                while j < n and source[j] != "\n":
+                    d = source[j]
+                    if d == "\\":
+                        j += 2
+                        continue
+                    if d == "[":
+                        in_class = True
+                    elif d == "]":
+                        in_class = False
+                    elif d == "/" and not in_class:
+                        closed = True
+                        break
+                    j += 1
+                if closed:
+                    i = j + 1
+                    while i < n and source[i] in "dgimsuyv":
+                        i += 1
+                    prev = "/"
+                    prev_end = i
+                    # A completed regex behaves like a value for the next slash.
+                    prev = ")"
+                    continue
+        if not c.isspace():
+            prev = c
+            prev_end = i + 1
+        i += 1
+    if uncertain[0] or templates:
+        return source
+    return "".join(out)
+
+
+def _js_close(code: str, start: int) -> int:
+    pairs = {"(": ")", "[": "]", "{": "}"}
+    if start < 0 or start >= len(code) or code[start] not in pairs:
+        return -1
+    stack: list[str] = []
+    for i in range(start, min(len(code), start + 20000)):
+        c = code[i]
+        if c in pairs:
+            stack.append(pairs[c])
+        elif c in ")]}":
+            if not stack or stack.pop() != c:
+                return -1
+            if not stack:
+                return i
+    return -1
+
+
+def _js_method_body(code: str, start: int, end: int) -> tuple[int, int] | None:
+    """Return the body span when an occurrence defines a method rather than calling one."""
+    j = end
+    while j < len(code) and code[j] in " \t":
+        j += 1
+    if j >= len(code) or code[j] != "(":
+        return None
+    k = start - 1
+    while k >= 0 and code[k] in " \t":
+        k -= 1
+    prefix = code[max(0, k - 6):k + 1]
+    modifier = re.search(r"(?:^|[\s{};,])(?:async|static)\s*$", prefix) if k >= 0 and code[k].isalpha() else None
+    if modifier:
+        mod_start = max(0, k - 6) + modifier.start()
+        while mod_start < len(code) and code[mod_start].isspace() and mod_start < k:
+            mod_start += 1
+        if code[mod_start:mod_start + 1] in {"{", "}", ";", ","}:
+            k = mod_start
+        else:
+            k = mod_start - 1
+            while k >= 0 and code[k] in " \t":
+                k -= 1
+    if k >= 0 and code[k] not in "\n{};,*":
+        return None
+    close = _js_close(code, j)
+    if close < 0:
+        return None
+    tail = code[close + 1:close + 120]
+    m = re.match(r"[ \t]*(?::[^{}\n;]{1,80})?[ \t]*(?:\n[ \t]*)?\{", tail)
+    if not m:
+        return None
+    body = close + 1 + m.end() - 1
+    stop = _js_close(code, body)
+    if stop < 0:
+        return None
+    return body, stop
+
+
+def _js_minified_regex_names(code: str) -> set[str]:
+    """Recognize single-assignment regex bindings in comma-separated or minified declarations."""
+    candidates: dict[str, int] = {}
+    ident = re.compile(r"[A-Za-z_$][\w$]*")
+    rhs = re.compile(r"(?:" + _JS_REGEX_LITERAL + r"|" + _JS_REGEX_CTOR + r")")
+    declarations = list(re.finditer(r"\b(?:const|let|var)\s+", code))
+
+    def declarator(pos: int) -> None:
+        m = ident.match(code, pos)
+        if not m:
+            return
+        a = re.match(r"\s*=(?![=>])\s*", code[m.end():m.end() + 80])
+        if not a:
+            return
+        value = m.end() + a.end()
+        r = rhs.match(code, value)
+        if not r:
+            return
+        end = r.end()
+        while end < len(code) and code[end] in " \t\r":
+            end += 1
+        if end < len(code) and code[end] not in ",;\n}":
+            return
+        candidates[m.group(0)] = candidates.get(m.group(0), 0) + 1
+
+    # Walk declaration lists without treating function-call arguments as declarations.
+    scanned_until = -1
+    for d in declarations:
+        if d.start() < scanned_until:
+            continue
+        cursor = d.end()
+        declarator(cursor)
+        depth = 0
+        limit = len(code)
+        i = cursor
+        while i < limit:
+            c = code[i]
+            if c == "/" and i + 1 < len(code):
+                # Regex literals may contain commas, semicolons, or brackets.
+                p = i - 1
+                while p >= cursor and code[p].isspace():
+                    p -= 1
+                if p >= cursor and code[p] in "=(,:![&|?{;+-*%^~<>":
+                    r = rhs.match(code, i) if code[i + 1] not in "/*" else None
+                    if r:
+                        i = r.end()
+                        continue
+            if c in "([{":
+                depth += 1
+            elif c in ")]}":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif depth == 0 and c in ";\n":
+                break
+            elif depth == 0 and c == ",":
+                p = i + 1
+                while p < len(code) and code[p].isspace():
+                    p += 1
+                declarator(p)
+            i += 1
+        scanned_until = i + 1
+
+    if not candidates:
+        return set()
+    counts: dict[str, int] = {}
+    overrides: set[str] = set()
+    for m in re.finditer(r"(?<![\w$])([A-Za-z_$][\w$]*)\s*(?:=(?![=>])|\+\+|--|[+\-*/|&?^%]=)", code):
+        if m.group(1) in candidates:
+            counts[m.group(1)] = counts.get(m.group(1), 0) + 1
+    for m in ident.finditer(code):
+        name = m.group(0)
+        if name not in candidates:
+            continue
+        tail = code[m.end():m.end() + 60]
+        if re.match(r"""\s*(?:\.\s*exec|\[\s*['"]\s*['"]\s*\])\s*=(?!=)""", tail):
+            overrides.add(name)
+    for m in re.finditer(r"\b(?:function|class)\s+([A-Za-z_$][\w$]*)", code):
+        if m.group(1) in candidates:
+            overrides.add(m.group(1))
+    if re.search(r"RegExp\s*\.\s*prototype|Object\s*\.\s*(?:defineProperty|defineProperties|assign)\s*\(\s*RegExp", code):
+        return set()
+    return {name for name, count in candidates.items() if count == 1 and counts.get(name, 0) == 1 and name not in overrides}
+
+
+def _js_eval_view(code: str, original: str) -> tuple[str, list[int]]:
+    """Retain executable eval calls and report browser evaluation wrappers once."""
+    out = list(code)
+    browser: list[int] = []
+    occurrences = list(re.finditer(r"(?<![\w$])eval\s*\(", code))
+    if not occurrences:
+        return code, browser
+
+    def clear(a: int, b: int) -> None:
+        for k in range(a, b):
+            if out[k] != "\n":
+                out[k] = " "
+
+    definitions: dict[int, tuple[int, int]] = {}
+    other_definitions = False
+    for m in occurrences:
+        body = _js_method_body(code, m.start(), m.start() + 4)
+        if body:
+            definitions[m.start()] = body
+            inner = code[body[0]:body[1] + 1]
+            direct_eval = any(
+                not re.match(r"\.", code[max(0, body[0] + e.start() - 1):body[0] + e.start()])
+                for e in re.finditer(r"(?<![\w$])eval\s*\(", code[body[0]:body[1] + 1])
+                if e.start() != 0
+            )
+            runtime = [
+                r for r in re.finditer(r"""\.\s*send\s*\(\s*['"]Runtime\.evaluate['"]""", original[body[0]:body[1] + 1])
+            ]
+            if runtime and not direct_eval:
+                pos = body[0] + runtime[0].start()
+                browser.append(code.count("\n", 0, pos) + 1)
+            else:
+                other_definitions = True
+
+    global_aliases = set(_JS_GLOBALS)
+    if browser:
+        for alias in re.finditer(
+            r"(?<![\w$])([A-Za-z_$][\w$]*)\s*=\s*(?:window|globalThis|global|self)\s*(?:[;,\n]|$)",
+            code,
+        ):
+            global_aliases.add(alias.group(1))
+
+    for m in occurrences:
+        if m.start() in definitions:
+            clear(m.start(), m.start() + 4)
+            continue
+        k = m.start() - 1
+        while k >= 0 and code[k].isspace():
+            k -= 1
+        if k >= 0 and code[k] == "." and not (k >= 1 and code[k - 1] == "."):
+            r = k - 1
+            if r >= 0 and code[r] == "?":
+                r -= 1
+            while r >= 0 and code[r].isspace():
+                r -= 1
+            end = r + 1
+            while r >= 0 and (code[r].isalnum() or code[r] in "_$"):
+                r -= 1
+            receiver = code[r + 1:end]
+            if browser and not other_definitions and receiver and receiver not in global_aliases:
+                clear(m.start(), m.start() + 4)
+    return "".join(out), sorted(set(browser))
+
+
 def _js_regex_exec_names(source: str) -> set[str]:
     """Find const bindings initialized as regular expressions and never reassigned."""
     bt = chr(96)
@@ -459,11 +780,11 @@ def _js_regex_exec_names(source: str) -> set[str]:
 def _js_without_regex_exec(line: str, names: set[str]) -> str:
     def replace(m: re.Match[str]) -> str:
         receiver = m.group(1)
-        if receiver in names or receiver.startswith("/"):
+        if receiver in names or receiver.startswith("/") or re.match(r"(?:new\s+)?RegExp\s*\(", receiver):
             return "("
         return m.group(0)
     return re.sub(
-        r"(?<![\w$.])([A-Za-z_$][\w$]*|/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/[dgimsuyv]*)"
+        r"(?<![\w$.])((?:new\s+)?RegExp\s*\((?:[^()\n;]|\([^()\n;]*\))*\)|[A-Za-z_$][\w$]*|/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/[dgimsuyv]*)"
         r"\s*\??\.\s*exec\s*\(",
         replace,
         line,
@@ -538,6 +859,14 @@ def analyze_js_script(source: str, path: str) -> tuple[list[Finding], list[Capab
             findings.append(make_finding(rule_id, msg, path, line=line, resource=resource))
 
     regex_names = _js_regex_exec_names(cleaned)
+    has_exec = bool(re.search(r"\b(?:exec|execSync)\s*\(", cleaned))
+    has_eval = bool(re.search(r"\beval\s*\(", cleaned))
+    masked = _js_mask_literals(cleaned) if (has_exec or has_eval) else cleaned
+    if has_exec and (has_child_process or "child_process" in cleaned):
+        regex_names |= _js_minified_regex_names(masked)
+    eval_code, browser_lines = _js_eval_view(masked, cleaned) if has_eval else (masked, [])
+    eval_lines = eval_code.splitlines()
+    browser_set = set(browser_lines)
     for idx, line in enumerate(lines, start=1):
         stripped = line.strip()
         if not stripped:
@@ -568,7 +897,14 @@ def analyze_js_script(source: str, path: str) -> tuple[list[Finding], list[Capab
                 decoded_vars.add(var_name)
 
         # 1. eval(...) or new Function(...)
-        if re.search(r"\beval\s*\(", stripped):
+        if idx in browser_set:
+            emit(
+                "SKL034",
+                "Browser wrapper evaluates dynamic code via Runtime.evaluate in bundled JS/TS script.",
+                idx,
+                resource="Runtime.evaluate",
+            )
+        if re.search(r"\beval\s*\(", eval_lines[idx - 1] if idx <= len(eval_lines) else ""):
             emit(
                 "SKL034",
                 "Dynamic code execution via eval() detected in bundled JS/TS script.",

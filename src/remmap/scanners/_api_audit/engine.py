@@ -492,6 +492,222 @@ def _check_servers_list(
     return out
 
 
+_LLM_TOKEN_CONTEXT_RE = re.compile(
+    r"(?i)(?:top[_-]?tokens?|generated[_-]?tokens?|output[_-]?tokens?|candidate[_-]?tokens?|"
+    r"alternative[_-]?tokens?|token[_-]?logprobs?|(?:top[_-]?)?logprobs?|predicted[_-]?tokens?)"
+)
+_CREDENTIAL_CONTEXT_RE = re.compile(
+    r"(?i)(?:api[-_]?keys?|auth(?:entication|orization)?|oauth2?|login|signin|sign-in|credentials?|"
+    r"secrets?|reveal|refresh[-_]?tokens?|access[-_]?tokens?|session[-_]?tokens?|bearer|"
+    r"\bjwt\b|/tokens?(?:/|\b)|(?:issue|issued|rotate)[-_ ]?token)"
+)
+
+
+def _is_language_model_token(
+    schema: dict[str, Any],
+    prop: dict[str, Any],
+    op_label: str,
+    context: str,
+) -> bool:
+    if _schema_types(prop) != {"string"}:
+        return False
+    if str(prop.get("format") or "").lower() in {"password", "binary", "byte", "jwt"}:
+        return False
+    desc = str(prop.get("description") or "")
+    parent_desc = str(schema.get("description") or "") + " " + str(schema.get("title") or "")
+    if _CREDENTIAL_CONTEXT_RE.search(op_label + " " + desc + " " + parent_desc + " " + context):
+        return False
+    props = schema.get("properties")
+    siblings = set(props) if isinstance(props, dict) else set()
+    if siblings & {"access_token", "accessToken", "refresh_token", "token_type", "tokenType", "expires_in", "expiresIn"}:
+        return False
+    if re.search(
+        r"(?i)\b(?:(?:generated|predicted|sampled|selected|next|candidate|alternative|output|decoded)\s+"
+        r"(?:(?:text|language|model|subword)\s+)+token|"
+        r"(?:generated|predicted|sampled|selected|next|candidate|alternative|decoded)\s+token|"
+        r"token\s+(?:text|piece|string)|(?:text|string|piece)\s+(?:of|for|representing)\s+(?:the\s+|this\s+)?token)\b",
+        desc,
+    ):
+        return True
+    if siblings & {"logprob", "log_prob", "logProb"}:
+        return True
+    if _LLM_TOKEN_CONTEXT_RE.fullmatch(context.rsplit("/", 1)[-1]):
+        return True
+    title = str(schema.get("title") or "")
+    return bool(title and _LLM_TOKEN_CONTEXT_RE.fullmatch(title))
+
+
+_CONVERSATION_ROLES = {"system", "user", "assistant", "tool", "developer", "function", "model"}
+
+
+def _is_conversation_role(schema: dict[str, Any], prop: dict[str, Any], op_label: str) -> bool:
+    if _schema_types(prop) != {"string"}:
+        return False
+    if re.search(r"(?i)/(?:members?|memberships?|users?|roles?|permissions?|teams?|iam|admin|workspaces?)(?:/|$)", op_label):
+        return False
+    props = schema.get("properties")
+    siblings = set(props) if isinstance(props, dict) else set()
+    if not siblings & {"content", "parts", "tool_calls", "toolCalls", "tool_call_id", "function_call"}:
+        return False
+    if siblings & {"permissions", "is_admin", "isAdmin", "privileges", "workspace_id", "tenant_id"}:
+        return False
+    desc = str(prop.get("description") or "")
+    if re.search(r"(?i)\b(?:permissions?|privileges?|authorization|authorisation|access control|administrator|admin|workspace member)\b", desc):
+        return False
+    values = prop.get("enum") if isinstance(prop.get("enum"), list) else ([prop["const"]] if "const" in prop else [])
+    if values:
+        if not all(isinstance(v, str) and v in _CONVERSATION_ROLES for v in values):
+            return False
+        return bool(set(values) & {"assistant", "model"}) or bool(
+            re.search(r"(?i)\b(?:message author|author of (?:the |this )?message|role of (?:the |this )?message|chat message)\b", desc)
+        )
+    return bool(re.search(
+        r"(?i)\b(?:(?:role|author)\s+of\s+(?:the|this)\s+(?:chat\s+)?message|"
+        r"message(?:'s)?\s+(?:author|role|sender)|conversational\s+role|"
+        r"role\s+in\s+(?:the|this)\s+conversation)\b",
+        desc,
+    ))
+
+
+def _has_local_schema_description(spec: LoadedSpec, obj: Any, seen: frozenset[str] = frozenset(), depth: int = 0) -> bool:
+    if not isinstance(obj, dict) or depth > 12:
+        return False
+    desc = obj.get("description")
+    if isinstance(desc, str) and desc.strip():
+        return True
+    ref = obj.get("$ref")
+    if isinstance(ref, str) and ref.startswith("#/") and ref not in seen:
+        target = spec.resolve_ref(ref)
+        if _has_local_schema_description(spec, target, seen | {ref}, depth + 1):
+            return True
+    # A composed schema is documented only when every alternative is documented.
+    for key in ("allOf", "oneOf", "anyOf"):
+        parts = obj.get(key)
+        if isinstance(parts, list) and parts:
+            checks = [
+                _has_local_schema_description(spec, part, seen, depth + 1)
+                for part in parts
+            ]
+            if (key == "allOf" and any(checks)) or (key != "allOf" and all(checks)):
+                return True
+    return False
+
+
+def _is_bounded_opaque_identifier(param: dict[str, Any], schema: dict[str, Any], name: str) -> bool:
+    if _schema_types(schema) - {"null"} != {"string"}:
+        return False
+    low, high = schema.get("minLength"), schema.get("maxLength")
+    if type(low) is not int or type(high) is not int or low < 1 or high < low or high > 1024:
+        return False
+    norm = _norm_name(name)
+    if re.search(r"(?:^|_)(?:path|file|filename|filepath|url|uri|callback|command|redirect)(?:_|$)", norm):
+        return False
+    desc = " ".join(str(x or "") for x in (param.get("description"), schema.get("description")))
+    if re.search(r"(?i)\b(?:filesystem|file path|filepath|arbitrary path|url|uri)\b", desc):
+        return False
+    identifier = bool(re.search(r"(?i)(?:id|ids|ref|reference|key)$", name)) or bool(
+        re.search(r"(?i)\b(?:identifier|id|reference)\b", desc)
+    )
+    opaque = schema.get("x-opaque") is True or bool(re.search(
+        r"(?i)\bopaque\s+(?:(?:server[- ]issued|resource|string|external|internal|unique)\s+){0,3}"
+        r"(?:id|ids|identifier|identifiers|reference|references|string|value)\b"
+        r"|\b(?:id|identifier|reference)\b[^.!?\n]{0,40}\bis\s+opaque\b",
+        desc,
+    ))
+    multiple = bool(
+        re.search(r"(?i)\b(?:identifier|id|reference)\b", desc)
+        and re.search(r"(?i)\b(?:multiple|different|several)\s+(?:identifier\s+)?formats\b", desc)
+    )
+    return identifier and (opaque or multiple)
+
+
+def _shared_component_ref(obj: Any) -> str:
+    if isinstance(obj, dict):
+        ref = obj.get("$ref")
+        if isinstance(ref, str) and (
+            ref.startswith("#/components/parameters/")
+            or ref.startswith("#/components/schemas/")
+            or ref.startswith("#/parameters/")
+            or ref.startswith("#/definitions/")
+        ):
+            return ref
+    return ""
+
+
+def _parameter_shared_ref(spec: LoadedSpec, raw: Any) -> str:
+    direct = _shared_component_ref(raw)
+    if direct:
+        return direct
+    p = spec.deref(raw) if isinstance(raw, dict) else None
+    if isinstance(p, dict):
+        return _shared_component_ref(p.get("schema"))
+    return ""
+
+
+def _annotate_shared_api_findings(spec: LoadedSpec, findings: list[Finding]) -> None:
+    from .loader import _resolve_pointer_in_doc
+
+    operations = None
+    operation_keys: dict[str, tuple[str, str]] = {}
+    for f in findings:
+        if f.rule_id not in {"API009", "API014", "API029"}:
+            continue
+        if f.rule_id in {"API009", "API014"}:
+            found, node = _resolve_pointer_in_doc(spec.raw, f.pointer)
+            if not found or not isinstance(node, dict):
+                continue
+            if re.search(r"/parameters/\d+$", f.pointer):
+                f.shared_component = _parameter_shared_ref(spec, node)
+            elif "/requestBody/" in f.pointer:
+                f.shared_component = _shared_component_ref(node)
+            continue
+
+        if operations is None:
+            operations = {o[3]: o for o in _collect_operations(spec)}
+        operation = operations.get(f.pointer)
+        if operation is None:
+            continue
+        if f.pointer not in operation_keys:
+            _, _, op, _, path_params, _, _ = operation
+            inputs: dict[str, tuple[bool, str]] = {}
+            for raw_params in (op.get("parameters") if isinstance(op.get("parameters"), list) else [], path_params):
+                for raw_p in raw_params:
+                    p = spec.deref(raw_p)
+                    if not isinstance(p, dict):
+                        continue
+                    name = str(p.get("name") or "<unnamed>")
+                    identity = name + "\x00" + str(p.get("in") or "")
+                    if identity in inputs:
+                        continue
+                    inputs[identity] = (
+                        bool(str(p.get("description") or "").strip())
+                        or _has_local_schema_description(spec, p.get("schema")),
+                        _parameter_shared_ref(spec, raw_p),
+                    )
+            rb = spec.deref(op.get("requestBody")) if isinstance(op.get("requestBody"), dict) else None
+            if isinstance(rb, dict) and isinstance(rb.get("content"), dict):
+                for media_raw in rb["content"].values():
+                    media = spec.deref(media_raw) if isinstance(media_raw, dict) else None
+                    if not isinstance(media, dict):
+                        continue
+                    body = spec.deref(media.get("schema"))
+                    if isinstance(body, dict) and isinstance(body.get("properties"), dict):
+                        for name, raw_prop in body["properties"].items():
+                            p = spec.deref(raw_prop)
+                            if isinstance(p, dict) and not p.get("readOnly", False):
+                                shared = _shared_component_ref(raw_prop)
+                                body_shared = _shared_component_ref(media.get("schema"))
+                                if not shared and body_shared:
+                                    shared = body_shared + "/properties/" + str(name)
+                                inputs["body\x00" + str(name)] = (bool(str(p.get("description") or "").strip()), shared)
+            missing = [v for v in inputs.values() if not v[0]]
+            key = ""
+            if missing and all(v[1] for v in missing):
+                key = ", ".join(sorted({v[1] for v in missing}))
+            operation_keys[f.pointer] = (key, "")
+        f.shared_component = operation_keys[f.pointer][0]
+
+
 def _check_response_schema_sensitive(
     spec: LoadedSpec,
     schema: Any,
@@ -500,6 +716,7 @@ def _check_response_schema_sensitive(
     findings: list[Finding],
     seen_refs: frozenset[str] = frozenset(),
     reported: set[tuple[str, str]] | None = None,
+    semantic_context: str = "",
 ) -> None:
     if reported is None:
         reported = set()
@@ -511,7 +728,19 @@ def _check_response_schema_sensitive(
             return
         resolved = spec.deref({"$ref": ref})
         if isinstance(resolved, dict) and "__cyclic_ref__" not in resolved and resolved.get("$ref") != ref:
-            _check_response_schema_sensitive(spec, resolved, pointer, op_label, findings, seen_refs | {ref}, reported)
+            _check_response_schema_sensitive(
+                spec, resolved, pointer, op_label, findings, seen_refs | {ref}, reported,
+                semantic_context=(
+                    semantic_context
+                    if _CREDENTIAL_CONTEXT_RE.search(semantic_context)
+                    else ref.rsplit("/", 1)[-1]
+                    if (
+                        _LLM_TOKEN_CONTEXT_RE.fullmatch(ref.rsplit("/", 1)[-1])
+                        or _CREDENTIAL_CONTEXT_RE.search(ref.rsplit("/", 1)[-1])
+                    )
+                    else semantic_context
+                ),
+            )
             return
 
     props = schema.get("properties")
@@ -521,7 +750,9 @@ def _check_response_schema_sensitive(
             if not isinstance(prop, dict):
                 continue
             norm = _norm_name(prop_name)
-            if norm in _SENSITIVE_RESPONSE_NAMES and not prop.get("writeOnly", False):
+            if norm in _SENSITIVE_RESPONSE_NAMES and not prop.get("writeOnly", False) and not (
+                norm == "token" and _is_language_model_token(schema, prop, op_label, semantic_context)
+            ):
                 key = (op_label, prop_name)
                 if key not in reported:
                     reported.add(key)
@@ -543,18 +774,19 @@ def _check_response_schema_sensitive(
                 findings,
                 seen_refs,
                 reported,
+                semantic_context=str(prop_name),
             )
 
     items = schema.get("items")
     if isinstance(items, dict):
-        _check_response_schema_sensitive(spec, items, join_pointer(pointer, "items"), op_label, findings, seen_refs, reported)
+        _check_response_schema_sensitive(spec, items, join_pointer(pointer, "items"), op_label, findings, seen_refs, reported, semantic_context=semantic_context)
 
     for comb in ("allOf", "oneOf", "anyOf"):
         arr = schema.get(comb)
         if isinstance(arr, list):
             for idx, sub in enumerate(arr):
                 _check_response_schema_sensitive(
-                    spec, sub, join_pointer(pointer, comb, idx), op_label, findings, seen_refs, reported
+                    spec, sub, join_pointer(pointer, comb, idx), op_label, findings, seen_refs, reported, semantic_context=semantic_context
                 )
 
 
@@ -625,7 +857,9 @@ def _check_request_schema(
                     missing_desc_collector.append(prop_name)
 
             # API013: privileged writable field
-            if norm in _PRIVILEGED_WRITE_NAMES and not is_read_only:
+            if norm in _PRIVILEGED_WRITE_NAMES and not is_read_only and not (
+                norm == "role" and _is_conversation_role(schema, prop, op_label)
+            ):
                 rk = ("API013", op_label, prop_name)
                 if rk not in reported_keys:
                     reported_keys.add(rk)
@@ -1194,7 +1428,7 @@ def _audit_spec(spec: LoadedSpec) -> AuditResult:
             pname = str(p.get("name") or "")
             pin = str(p.get("in") or "").lower()
             param_names_norm.add(_norm_name(pname))
-            if not str(p.get("description") or "").strip():
+            if not str(p.get("description") or "").strip() and not _has_local_schema_description(spec, p.get("schema")):
                 missing_descriptions.append(pname or "<unnamed>")
 
             p_schema = spec.deref(p.get("schema")) if isinstance(p.get("schema"), dict) else {}
@@ -1212,13 +1446,19 @@ def _audit_spec(spec: LoadedSpec) -> AuditResult:
                     or "integer" in ptypes
                 )
                 if not has_constraint:
+                    opaque = _is_bounded_opaque_identifier(p, p_schema, pname)
                     findings.append(
                         _make_finding(
                             spec,
                             "API009",
                             p_ptr,
-                            f"{op_label}: path parameter '{pname}' lacks strict format (uuid), pattern, enum, or integer type",
-                            fix_snippet="format: uuid  # or pattern: '^[a-zA-Z0-9_-]{1,64}$'",
+                            (
+                                f"{op_label}: path parameter '{pname}' accepts a documented length-bounded opaque identifier"
+                                if opaque
+                                else f"{op_label}: path parameter '{pname}' lacks strict format (uuid), pattern, enum, or integer type"
+                            ),
+                            severity_override="info" if opaque else None,
+                            fix_snippet="" if opaque else "format: uuid  # or pattern: '^[a-zA-Z0-9_-]{1,64}$'",
                         )
                     )
 
@@ -1483,6 +1723,8 @@ def _audit_spec(spec: LoadedSpec) -> AuditResult:
                     fix_snippet="Add 'example' or 'examples' to request/response media types.",
                 )
             )
+
+    _annotate_shared_api_findings(spec, findings)
 
     # Sort findings deterministically by line, rule_id, pointer
     findings.sort(key=lambda f: (f.line, f.rule_id, f.pointer, f.message))

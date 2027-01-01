@@ -404,6 +404,14 @@ def scan_api(target: str | Path) -> ScanResult:
         result.errors.append(f"Target does not exist: {target}")
         return result
 
+    from remmap.models import Severity
+    from remmap.scanners.api_context import (
+        generated_variant, group_generated_variants, group_reference_findings,
+        group_shared_findings, skill_reference_source,
+    )
+    variants: dict[str, tuple[str, str, str, str, bool]] = {}
+    reference_sources: dict[str, str] = {}
+
     for path in iter_files(root):
         if path.suffix.lower() not in (".json", ".yaml", ".yml"):
             continue
@@ -430,10 +438,47 @@ def scan_api(target: str | Path) -> ScanResult:
             from remmap.scanners._api_audit.engine import audit_text as _deep_api_audit
 
             deep_res = _deep_api_audit(text, target=rel, base_dir=path.parent)
+            variant = generated_variant(rel) if root.is_dir() else None
+            candidate_reference = root.is_dir() and any(
+                part.lower() in {"assets", "references", "reference", "resources", "schemas"}
+                for part in Path(rel).parts[:-1]
+            )
+            if variant:
+                folder, base, named = variant
+                if not named and not any(
+                    part.lower() in {"tsp-output", "generated", "openapi-output", "dist-openapi"}
+                    or part.lower().endswith("-generated")
+                    for part in Path(rel).parts[:-1]
+                ):
+                    if not any(
+                        (path.parent / f"{path.name.split('.')[0]}.{kind}.{ext}").is_file()
+                        for kind in ("public", "private", "internal", "external")
+                        for ext in ("yaml", "yml", "json")
+                    ):
+                        variant = None
+            if variant or candidate_reference:
+                from remmap.scanners._api_audit.loader import load_spec_text
+                loaded_spec = load_spec_text(text, target=rel, base_dir=path.parent).raw
+                if variant:
+                    info = loaded_spec.get("info") if isinstance(loaded_spec.get("info"), dict) else {}
+                    title = str(info.get("title") or "").strip()
+                    version = str(info.get("version") or "").strip()
+                    if title:
+                        variants[rel] = (variant[0], variant[1], title, version, variant[2])
+                if candidate_reference:
+                    reference = skill_reference_source(root, path, loaded_spec)
+                    if reference:
+                        reference_sources[rel] = reference
             for df in deep_res.findings:
                 mapped_id = API_STANDALONE_TO_FLAGSHIP.get(df.rule_id)
                 if not mapped_id:
                     continue
+                shared = str(getattr(df, "shared_component", "") or "")
+                bounded = (
+                    mapped_id == "API011"
+                    and df.severity == "info"
+                    and df.message.endswith("accepts a documented length-bounded opaque identifier")
+                )
                 result.findings.append(
                     make_finding(
                         mapped_id,
@@ -441,10 +486,15 @@ def scan_api(target: str | Path) -> ScanResult:
                         df.message,
                         line=int(getattr(df, "line", 1) or 1),
                         evidence=str(getattr(df, "pointer", "") or "")[:200],
+                        metadata={"shared_component": shared} if shared else None,
+                        severity=Severity.INFO if bounded else None,
                     )
                 )
         except Exception:
             pass
 
     result.findings = deduplicate_findings(result.findings)
+    result.findings = group_shared_findings(result.findings)
+    result.findings = group_generated_variants(result.findings, variants)
+    result.findings = group_reference_findings(result.findings, reference_sources)
     return result

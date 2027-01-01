@@ -8,6 +8,14 @@
 - **Plugin bundle scanner (PLG001-PLG003)**: reviews Cursor, Claude Code, Codex, and Antigravity plugin bundles as one trust unit, flagging risky hook commands, unpinned or plaintext plugin MCP servers, and components that escape the bundle or conflict with bundled skills. The scanner belongs to the ai-security module.
 
 ### Fixed
+- **JavaScript execution checks (SKL034)**: recognizes browser evaluation wrappers, help text, and regular-expression matching in minified declarations while retaining direct evaluation and shell execution findings.
+- **Transport security guidance (SKL012)**: recognizes wrapped Markdown warnings against disabling TLS verification and distinguishes provider-defined cloud metadata endpoints from external HTTP endpoints.
+- **MCP subprocess diagnostics (MCP036)**: respects JavaScript variable scopes, recognizes live-test assertions, and excludes private helper results that callers only assert or redact.
+- **API field semantics (API012, API015)**: distinguishes generated language-model tokens and conversational message roles from credentials and permission roles.
+- **Shared API parameters (API030, API011, API016)**: resolves descriptions from referenced schemas, reports documented bounded opaque identifiers as informational, and groups repeated findings for shared components and generated specification variants.
+- **Reference API specifications (API002, API014, API032)**: groups findings as informational when a skill explicitly uses a bundled specification as reference input; deployed specifications retain their findings.
+- **Skill guidance (SKL009, SKL007)**: recognizes corrections to inaccurate security advice and reports documented user setup with placeholder environment variables as informational.
+- **Workspace package licenses (LIC009)**: inherits a consistent permissive ancestor license for private first-party npm packages and deduplicates the same package across its manifest and lockfile.
 - **Scan performance**: reuses file contents, directory listings, and Python syntax trees within a scan and reduces repeated traversal during skill discovery and reference checks.
 - **Attribution manifests (DEP008)**: ignores missing lockfiles for metadata-only copies stored in third-party license collections, while retaining other dependency and security checks.
 - **Skill installation commands (SKL011)**: consumes Python installer option arguments and recognizes plain references to Markdown documentation.

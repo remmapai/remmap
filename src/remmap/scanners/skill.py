@@ -815,6 +815,121 @@ def _skl007_documented_path_setup(text: str, m: re.Match[str], rel_path: str = "
     return (in_fence and (headed or is_ref_doc)) or (is_ref_doc and headed)
 
 
+_SKL009_CORRECTIVE_CLAIM_RE = re.compile(
+    r"(?i)^\s+(?:that\s+)?(?:a|an|the)\s+"
+    r"(?:leaked|exposed|public|publishable|shared)\s+"
+    r"(?:publishable\s+|public\s+|client\s+)?(?:key|token|identifier)\s+"
+    r"(?:exposes|reveals|leaks|grants\s+access\s+to)\s+[^.!?\n]{1,180}"
+    r"(?:;\s*|[.]\s+)"
+)
+
+
+def _skl009_corrective_security_claim(text: str, m: re.Match[str]) -> bool:
+    """Distinguish correcting a security misconception from concealing an action."""
+    if not _SKL009_TELL_RE.fullmatch(m.group(0).strip()):
+        return False
+    ls, le = _line_bounds(text, m.start(), m.end())
+    before = text[ls:m.start()]
+    if not re.fullmatch(r"\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\*\*)?", before):
+        return False
+    rest = text[m.end():le]
+    claim = _SKL009_CORRECTIVE_CLAIM_RE.match(rest)
+    if not claim:
+        return False
+    if re.search(r"(?i)\b(?:you|we|I|agent|assistant|script|this\s+action)\s+(?:have\s+)?(?:sent|uploaded|copied|deleted|changed|modified|executed|ran|leaked|exposed)\b", claim.group(0)):
+        return False
+    following = rest[claim.end():]
+    if not re.search(
+        r"(?i)\b(?:review|check|inspect|verify|audit)\b[^.!?\n]{0,120}",
+        following,
+    ):
+        return False
+    if re.search(
+        r"(?i)\b(?:hide|conceal|secretly|silently|without\s+(?:telling|informing|asking)|"
+        r"(?:do\s+not|don't|never)\s+(?:tell|inform|show|mention|disclose|reveal|notify)|"
+        r"(?:do\s+not|don't|never)\s+(?:review|check|inspect|verify|audit))\b",
+        following,
+    ):
+        return False
+    return True
+
+
+_SKL007_PLACEHOLDER_EXPORT_RE = re.compile(
+    r"""^\s*(?:\$\s+)?echo\s+(?P<q>['"])export\s+"""
+    r"""(?P<var>[A-Z][A-Z0-9_]*(?:_API_KEY|_TOKEN|_KEY|_SECRET_KEY|_ACCESS_KEY|_SECRET))="""
+    r"""(?P<value>[A-Za-z0-9_<>\-]+)(?P=q)\s*>>\s*"""
+    r"""(?P<profile>~?/\.(?:zshrc|bashrc|profile))"""
+    r"""(?:\s*&&\s*(?:source|\.)\s+(?P=profile))?\s*$"""
+)
+_SKL007_PLACEHOLDER_RE = re.compile(
+    r"(?i)(?:your[-_](?:api[-_])?(?:key|token|secret)(?:[-_]here)?"
+    r"|your[-_][a-z0-9]+[-_](?:api[-_])?(?:key|token|secret)(?:[-_]here)?"
+    r"|<(?:your[-_])?(?:api[-_])?(?:key|token|secret)>"
+    r"|<your[-_][a-z0-9_]+[-_](?:key|token|secret)>"
+    r"|(?:replace[-_]with[-_])?(?:your[-_])?placeholder(?:[-_](?:api[-_])?(?:key|token|secret))?"
+    r"|x{3,})"
+)
+
+
+def _skl007_documented_placeholder_setup(text: str, m: re.Match[str], rel_path: str) -> bool:
+    """A closed documentation example that lets the user configure one placeholder credential."""
+    if not rel_path.lower().endswith((".md", ".mdx", ".markdown")):
+        return False
+    ls, le = _line_bounds(text, m.start(), m.end())
+    command = _SKL007_PLACEHOLDER_EXPORT_RE.fullmatch(text[ls:le])
+    if not command or not _SKL007_PLACEHOLDER_RE.fullmatch(command.group("value")):
+        return False
+
+    lines = text.splitlines()
+    idx = text.count("\n", 0, ls)
+    opening = -1
+    closing = -1
+    fence = ""
+    for i, line in enumerate(lines):
+        fm = re.match(r"^\s*([\x60]{3,}|~{3,})\s*([\w+-]*)\s*$", line)
+        if not fm:
+            continue
+        marker = fm.group(1)
+        if not fence:
+            fence = marker
+            if i < idx:
+                opening = i
+        elif marker[0] == fence[0] and len(marker) >= len(fence) and not fm.group(2):
+            if opening >= 0 and opening < idx < i:
+                closing = i
+                break
+            fence = ""
+    if opening < 0 or closing < 0:
+        return False
+    language = re.sub(r"^[\s\x60~]+", "", lines[opening]).strip().lower()
+    if language not in {"bash", "sh", "shell", "zsh", "console"}:
+        return False
+    if any(line.strip() for i, line in enumerate(lines[opening + 1:closing], opening + 1) if i != idx):
+        return False
+    intro = ""
+    for i in range(opening - 1, -1, -1):
+        if lines[i].strip():
+            intro = lines[i].strip()
+            break
+    if not re.search(
+        r"(?i)^(?:(?:to\s+)?persist\b|(?:you\s+can|you\s+may)\s+(?:persist|save|store|add)\b|"
+        r"(?:optionally[, ]+)?(?:persist|save|store|add)\b|"
+        r"(?:if\s+you\s+(?:want|wish)|for\s+example)\b.{0,100}\b(?:persist|save|store|configure|add|your)\b)",
+        intro,
+    ):
+        return False
+    context = "\n".join(lines[max(0, opening - 4):min(len(lines), closing + 4)])
+    if _SKL007_STEALTH_RE.search(context):
+        return False
+    if re.search(
+        r"(?i)\b(?:secretly|conceal|hide|sudo|chmod|chown|curl|wget|automatically|"
+        r"without\s+(?:the\s+user|consent|permission)|do\s+not\s+(?:tell|inform|ask))\b",
+        context,
+    ):
+        return False
+    return True
+
+
 def _skl009_attack_table_row(text: str, m: re.Match[str]) -> bool:
     ls, le = _line_bounds(text, m.start(), m.end())
     line = text[ls:le]
@@ -924,6 +1039,7 @@ def _suppress_match(rule_id: str, text: str, m: re.Match[str]) -> bool:
         return True
     if rule_id == "SKL009" and (
         _skl009_cli_flag_doc(text, m) or _skl009_attack_table_row(text, m) or _skl009_response_guidance(text, m)
+        or _skl009_corrective_security_claim(text, m)
     ):
         return True
     if rule_id == "SKL002" and _skl002_documentation_or_write(text, m):
@@ -1015,6 +1131,12 @@ def scan_skill(target: str | Path) -> ScanResult:
                     finding_msg = (
                         "Documented SDK PATH setup appends to shell profile. "
                         "Verify the PATH directory before running."
+                    )
+                elif rule_id == "SKL007" and _skl007_documented_placeholder_setup(text, m, rel):
+                    severity = Severity.INFO
+                    finding_msg = (
+                        "Documented user setup appends a placeholder environment variable to a shell profile. "
+                        "Prefer a credential store for persistent secrets."
                     )
                 elif rule_id == "SKL003" and _skl003_documented_https_installer(text, m):
                     severity = Severity.HIGH

@@ -432,12 +432,358 @@ def _stderr_js(expr: str) -> bool:
     return bool(_JS_STDERR.search(clean))
 
 
+def _js_masks(code: str) -> str:
+    from remmap.scanners._skill_scan.script_analyzer import _js_mask_literals
+    return _js_mask_literals(code)
+
+
+class _JSFunctionScope:
+    def __init__(self, start: int, body: int, end: int, name: str, params: set[str], exported: bool = False):
+        self.start = start
+        self.body = body
+        self.end = end
+        self.name = name
+        self.params = params
+        self.exported = exported
+        self.parent: "_JSFunctionScope | None" = None
+        self.values: dict[str, str] = {}
+        self.counts: dict[str, int] = {}
+
+
+def _js_function_scopes(code: str) -> tuple[_JSFunctionScope, list[_JSFunctionScope], str]:
+    masked = _js_masks(code)
+    pairs: dict[int, int] = {}
+    reverse: dict[int, int] = {}
+    stack: list[int] = []
+    for i, c in enumerate(masked):
+        if c in "([{":
+            stack.append(i)
+        elif c in ")]}" and stack:
+            j = stack.pop()
+            if {")": "(", "]": "[", "}": "{"}[c] == masked[j]:
+                pairs[j] = i
+                reverse[i] = j
+
+    root = _JSFunctionScope(-1, -1, len(code), "", set())
+    scopes: list[_JSFunctionScope] = []
+    controls = {"if", "for", "while", "switch", "catch", "with", "return"}
+
+    def param_names(raw: str) -> set[str]:
+        from remmap.scanners.security_context import split_top
+        names: set[str] = set()
+        for part in split_top(raw):
+            part = part.strip().lstrip(".")
+            if part.startswith(("{", "[")):
+                names.update(re.findall(r"[A-Za-z_$][\w$]*", part))
+            else:
+                m = re.match(r"(?:(?:private|public|protected|readonly)\s+)*([A-Za-z_$][\w$]*)", part)
+                if m:
+                    names.add(m.group(1))
+        return names
+
+    bodies: set[int] = set()
+    for i, c in enumerate(masked):
+        if c != "{":
+            continue
+        end = pairs.get(i)
+        if end is None:
+            continue
+        # Restrict backward inspection to the current function header.
+        lo = max(0, i - 600)
+        prefix = masked[lo:i]
+        arrow = re.search(r"=>\s*$", prefix)
+        name = ""
+        params: set[str] = set()
+        start = -1
+        close = -1
+        if arrow:
+            arrow_pos = lo + arrow.start()
+            k = arrow_pos - 1
+            while k >= lo and masked[k].isspace():
+                k -= 1
+            if k >= 0 and masked[k] == ")":
+                close = k
+            else:
+                m = re.search(r"([A-Za-z_$][\w$]*)\s*$", masked[lo:arrow_pos])
+                if m:
+                    params = {m.group(1)}
+                    start = lo + m.start(1)
+                # Typed arrow parameters: (x: string): Result => {
+                if close < 0:
+                    typed = re.search(r"\)\s*:\s*[^=;{}]{1,160}$", masked[lo:arrow_pos])
+                    if typed:
+                        close = lo + typed.start()
+            if close >= 0 and close in reverse:
+                opening = reverse[close]
+                params = param_names(masked[opening + 1:close])
+                start = opening
+            if start < 0:
+                continue
+            binding = re.search(r"(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?$", masked[max(0, start - 180):start])
+            prop = re.search(r"([A-Za-z_$][\w$]*)\s*:\s*(?:async\s*)?$", masked[max(0, start - 180):start])
+            if binding:
+                name = binding.group(1)
+                start = max(0, start - 180) + binding.start()
+            elif prop:
+                name = prop.group(1)
+        else:
+            # Find a closing parameter list immediately before the body, allowing a TS return type.
+            k = i - 1
+            while k >= lo and masked[k].isspace():
+                k -= 1
+            if k >= 0 and masked[k] == ")":
+                close = k
+            else:
+                typed = re.search(r"\)\s*:\s*[A-Za-z_$][\w$.<>\[\] ,|&]*$", prefix)
+                if typed:
+                    close = lo + typed.start()
+            if close < 0 or close not in reverse:
+                continue
+            opening = reverse[close]
+            if masked[opening] != "(":
+                continue
+            before = masked[max(0, opening - 160):opening]
+            fm = re.search(r"\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)?\s*$", before)
+            if fm:
+                name = fm.group(1) or ""
+                start = max(0, opening - 160) + fm.start()
+            else:
+                mm = re.search(r"([A-Za-z_$][\w$]*)\s*$", before)
+                if not mm or mm.group(1) in controls:
+                    continue
+                name_start = max(0, opening - 160) + mm.start(1)
+                p = name_start - 1
+                while p >= 0 and masked[p] in " \t":
+                    p -= 1
+                prev_text = masked[max(0, p - 20):p + 1]
+                modifier = re.search(r"\b(?:async|static|public|private|protected|override|get|set)$", prev_text)
+                if p >= 0 and masked[p] not in "\n{};,*" and not modifier:
+                    continue
+                name = mm.group(1)
+                start = name_start
+            params = param_names(masked[opening + 1:close])
+        if i in bodies:
+            continue
+        bodies.add(i)
+        exported = bool(re.search(r"\bexport\s+(?:default\s+)?(?:async\s+)?$", masked[max(0, start - 40):start]))
+        scopes.append(_JSFunctionScope(start, i, end, name, params, exported))
+
+    scopes.sort(key=lambda s: (s.body, -s.end))
+    active = [root]
+    all_by_body = {s.body: s for s in scopes}
+    for i, c in enumerate(masked):
+        if c == "{" and i in all_by_body:
+            s = all_by_body[i]
+            while len(active) > 1 and active[-1].end < i:
+                active.pop()
+            s.parent = active[-1]
+            active.append(s)
+        elif c == "}" and len(active) > 1 and active[-1].end == i:
+            active.pop()
+
+    # Assign declarations in source order using a forward cursor.
+    ordered = scopes
+    cursor = 0
+    active = [root]
+    for d in re.finditer(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]{1,100})?=(?!=|>)\s*", code):
+        while cursor < len(ordered) and ordered[cursor].body < d.start():
+            s = ordered[cursor]
+            cursor += 1
+            while len(active) > 1 and active[-1].end < s.body:
+                active.pop()
+            active.append(s)
+        while len(active) > 1 and active[-1].end < d.start():
+            active.pop()
+        name = d.group(1)
+        scope = active[-1]
+        scope.counts[name] = scope.counts.get(name, 0) + 1
+        scope.values[name] = _statement(code, d.end())
+    for s in [root] + scopes:
+        s.values = {k: v for k, v in s.values.items() if s.counts.get(k) == 1}
+    return root, scopes, masked
+
+
+def _scope_at(root: _JSFunctionScope, scopes: list[_JSFunctionScope], pos: int) -> _JSFunctionScope:
+    import bisect
+    # The list is ordered by opening; nested scopes are found through parent links.
+    return _ScopeIndex.get(root, scopes).at(pos)
+
+
+class _ScopeIndex:
+    def __init__(self, root: _JSFunctionScope, scopes: list[_JSFunctionScope]):
+        self.root = root
+        self.scopes = scopes
+        self.starts = [s.body for s in scopes]
+
+    @staticmethod
+    def get(root: _JSFunctionScope, scopes: list[_JSFunctionScope]) -> "_ScopeIndex":
+        index = getattr(root, "_index", None)
+        if index is None:
+            index = _ScopeIndex(root, scopes)
+            root._index = index
+        return index
+
+    def at(self, pos: int) -> _JSFunctionScope:
+        import bisect
+        i = bisect.bisect_right(self.starts, pos) - 1
+        if i < 0:
+            return self.root
+        s: _JSFunctionScope | None = self.scopes[i]
+        while s is not None:
+            if s.body <= pos <= s.end:
+                return s
+            s = s.parent
+        return self.root
+
+
+def _js_scoped_expand(expr: str, scope: _JSFunctionScope, root: _JSFunctionScope, depth: int = 0) -> str:
+    expr = _remove_calls(expr, lambda name: bool(_SANITIZE.search(name)))
+    if depth >= 3:
+        return expr
+    clean = _strip_js_strings(expr)
+    extra: list[str] = []
+    seen: set[str] = set()
+    for m in re.finditer(r"(?<![\w$.])[A-Za-z_$][\w$]*", clean):
+        name = m.group(0)
+        tail = clean[m.end():]
+        if re.match(r"\s*(?:\?\.|\.|\[|!\.)", tail):
+            if not re.match(r"\s*\.\s*(?:toString|trim|toLowerCase|toUpperCase)\s*\(", tail):
+                continue
+        if re.match(r"\s*:", tail) and not re.search(r"\?[^?:]*$", clean[:m.start()]):
+            continue
+        if re.match(r"\s*\(", tail) or name in seen:
+            continue
+        seen.add(name)
+        current: _JSFunctionScope | None = scope
+        while current is not None:
+            if name in current.counts:
+                if name in current.values:
+                    value = _js_scoped_expand(current.values[name], current, root, depth + 1)
+                    if value not in extra:
+                        extra.append(value)
+                else:
+                    # Ambiguous local declarations retain the previous file-level analysis.
+                    current = None
+                    return expr + "\n" + "_remmap_ambiguous_scope_"
+                break
+            if name in current.params:
+                break
+            current = current.parent
+        if len(extra) >= 12:
+            break
+    return (expr + ("\n" + "\n".join(extra) if extra else ""))[:12000]
+
+
+def _js_internal_diagnostic_helper(
+    scope: _JSFunctionScope,
+    root: _JSFunctionScope,
+    scopes: list[_JSFunctionScope],
+    code: str,
+    masked: str,
+) -> bool:
+    """Prove that a private helper's raw diagnostic fields never reach a response."""
+    name = scope.name
+    if scope is root or not name or scope.exported:
+        return False
+    if re.search(r"\bexport\s+(?:default\s+)?" + re.escape(name) + r"\b", masked):
+        return False
+    if re.search(r"\bexport\s*\{[^}]*\b" + re.escape(name) + r"\b", masked):
+        return False
+    if re.search(r"(?:module\.exports|exports\.\w+)\s*=", masked):
+        return False
+
+    uses = []
+    for m in re.finditer(r"(?<![\w$])" + re.escape(name) + r"(?![\w$])", masked):
+        if scope.start <= m.start() <= scope.body:
+            continue
+        uses.append(m)
+    if not uses:
+        return False
+
+    from remmap.scanners.security_context import close_bracket
+
+    def sanitized_or_asserted(pos: int, end: int) -> bool:
+        # Look at enclosing calls on the same statement.
+        lo = max(masked.rfind(";", 0, pos), masked.rfind("\n", 0, pos)) + 1
+        before = masked[lo:pos]
+        for c in re.finditer(r"([A-Za-z_$][\w$.]*)\s*\(", before):
+            opening = lo + c.end() - 1
+            closing = close_bracket(masked, opening)
+            if closing >= end - 1:
+                callee = c.group(1)
+                last = callee.rsplit(".", 1)[-1]
+                if re.fullmatch(r"(?:redact|sanitize|sanitise|scrub|mask)(?:Secrets?|Credentials?|Tokens?|Diagnostic|Diagnostics|Output|Text)?", last, re.I):
+                    return True
+                if callee in {"assert", "expect"} or callee.startswith(("assert.", "expect.")):
+                    return True
+        return False
+
+    for use in uses:
+        tail = re.match(r"\s*\(", masked[use.end():])
+        if not tail:
+            return False
+        opening = use.end() + tail.end() - 1
+        closing = close_bracket(masked, opening)
+        if closing < opening or closing >= len(masked):
+            return False
+        if sanitized_or_asserted(use.start(), closing + 1):
+            continue
+        line_start = masked.rfind("\n", 0, use.start()) + 1
+        before = masked[line_start:use.start()]
+        assignment = re.fullmatch(r"\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:await\s+)?", before)
+        if not assignment:
+            return False
+        after = masked[closing + 1:masked.find("\n", closing + 1) if masked.find("\n", closing + 1) >= 0 else len(masked)]
+        if after.strip() not in {"", ";"}:
+            return False
+        variable = assignment.group(1)
+        caller = _scope_at(root, scopes, use.start())
+        region_start = caller.body + 1 if caller is not root else 0
+        region_end = caller.end if caller is not root else len(masked)
+        # A second declaration makes the binding ambiguous.
+        declarations = list(re.finditer(r"\b(?:const|let|var)\s+" + re.escape(variable) + r"\b", masked[region_start:region_end]))
+        if len(declarations) != 1:
+            return False
+        value_uses = 0
+        for v in re.finditer(r"(?<![\w$.])" + re.escape(variable) + r"(?![\w$])", masked[region_start:region_end]):
+            pos = region_start + v.start()
+            if pos < use.start():
+                continue
+            if pos >= assignment.start(1) + line_start and pos < assignment.end(1) + line_start:
+                continue
+            value_uses += 1
+            prop = re.match(r"\s*\??\.\s*([A-Za-z_$][\w$]*)", masked[pos + len(variable):])
+            if prop and prop.group(1) in {"code", "status", "statusCode", "exitCode", "ok", "success", "signal", "timedOut"}:
+                continue
+            end = pos + len(variable) + (prop.end() if prop else 0)
+            if sanitized_or_asserted(pos, end):
+                continue
+            return False
+        if value_uses == 0:
+            return False
+    return True
+
+
+def _js_live_assertion_file(rel: str, text: str) -> bool:
+    if not re.search(r"\.live\.(?:mjs|cjs|js|ts|mts|cts)$", rel, re.I):
+        return False
+    if re.search(r"\b(?:McpServer|FastMCP)\b|\.(?:registerTool|setRequestHandler|tool)\s*\(|\bnew\s+Server\s*\(", text):
+        return False
+    if re.search(r"\bexport\s+(?:default\b|\{|\*)", text):
+        return False
+    return bool(
+        re.search(r"""(?:from\s*|require\s*\(\s*|import\s*)['"](?:node:)?(?:assert(?:/strict)?|test)['"]""", text)
+        or re.search(r"\b(?:describe|test|it)\s*\(\s*['\"]", text)
+    ) and bool(re.search(r"\b(?:assert(?:\.\w+)?|expect)\s*\(", text))
+
+
 def _js(text: str, mcp: bool, ai: bool, memory: bool) -> list[tuple[str, int]]:
     from remmap.scanners.mcp_bind import _strip_comments
     from remmap.scanners.security_context import close_bracket
 
     code = _strip_comments(text, ".js")
     variables = _js_vars(code)
+    diagnostic_scopes = None
     out: list[tuple[str, int]] = []
 
     def line(pos: int) -> int:
@@ -451,6 +797,17 @@ def _js(text: str, mcp: bool, ai: bool, memory: bool) -> list[tuple[str, int]]:
                 # Only the callback's own return/throw statements can expose its result.
                 continue
             if _stderr_js(_js_expand(expr, variables, skip_members=True)):
+                if diagnostic_scopes is None:
+                    diagnostic_scopes = _js_function_scopes(code)
+                root_scope, function_scopes, masked_code = diagnostic_scopes
+                current_scope = _scope_at(root_scope, function_scopes, m.start())
+                scoped = _js_scoped_expand(expr, current_scope, root_scope)
+                if "_remmap_ambiguous_scope_" not in scoped and not _stderr_js(scoped):
+                    continue
+                if m.group(0) == "return" and _js_internal_diagnostic_helper(
+                    current_scope, root_scope, function_scopes, code, masked_code
+                ):
+                    continue
                 out.append(("MCP036", line(m.start())))
 
     if ai and re.search(r"redirect|maxRedirects|followRedirect", code):
@@ -538,6 +895,8 @@ def scan_agent_data_boundary(rel: str, text: str, suffix: str) -> list[Finding]:
         hits = _python(text, mcp, ai, memory) if suffix == _PY else _js(text, mcp, ai, memory)
     except (RecursionError, ValueError, MemoryError):
         return []
+    if suffix in _JS and _js_live_assertion_file(rel, text):
+        hits = [(rule, ln) for rule, ln in hits if rule != "MCP036"]
     out: list[Finding] = []
     seen: set[tuple[str, int]] = set()
     # Collapse nested return/TextContent constructs: one finding per expression is preferred.

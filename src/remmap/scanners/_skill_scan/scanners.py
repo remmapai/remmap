@@ -370,6 +370,109 @@ def _display_image_reference(line: str, m: re.Match[str]) -> bool:
     return False
 
 
+_TLS_PROHIBITION_RE = re.compile(
+    r"(?i)(?:^|(?<=[.!?])\s)\s*(?:[-*+]\s+|\d+[.)]\s+)?"
+    r"(?:(?:please|always)\s+)?"
+    r"(?:never|do\s+not|don't|don\u2019t|must\s+not|should\s+not)"
+    r"\s+(?:ever\s+)?"
+    r"(?:disable|turn\s+off|skip|bypass)\s+"
+    r"(?:(?:the\s+)?(?:TLS|SSL|HTTPS|certificate|certificates)\s*"
+    r"(?:/\s*(?:TLS|SSL)\s*)?"
+    r"(?:certificate\s+)?(?:verification|validation|checks?|checking)?)"
+    r"\s*\("
+)
+
+_CLOUD_METADATA_HOSTS = {"169.254.169.254", "metadata.google.internal"}
+
+
+def _is_cloud_metadata_url(line: str, match: "re.Match[str]") -> bool:
+    authority = match.group(1).lower()
+    end = match.start() + len("http://") + len(match.group(1))
+    if end < len(line) and line[end] in "@\\":
+        return False
+    return authority in _CLOUD_METADATA_HOSTS or authority in {
+        host + ":80" for host in _CLOUD_METADATA_HOSTS
+    }
+
+
+_MD_BOUNDARY_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|#{1,6}\s|\||>\s*|[\x60]{3,}|~{3,})")
+
+
+def _wrapped_tls_prohibition(lines: list[str], lno: int) -> bool:
+    """Require every disabled TLS setting on this line to be inside a wrapped prohibition."""
+    current = lines[lno - 1]
+    matches = list(TLS_DISABLE_RE.finditer(current))
+    if not matches or _MD_BOUNDARY_RE.match(current):
+        return False
+
+    # Determine whether the current line is fenced code.
+    fence = ""
+    for prev in lines[:lno - 1]:
+        fm = re.match(r"^\s*([\x60]{3,}|~{3,})", prev)
+        if fm:
+            marker = fm.group(1)[0]
+            if not fence:
+                fence = marker
+            elif fence == marker:
+                fence = ""
+    if fence:
+        return False
+
+    start = lno - 1
+    while start > 0 and lno - 1 - start < 4:
+        if _MD_BOUNDARY_RE.match(lines[start]):
+            break
+        prev = lines[start - 1]
+        if not prev.strip():
+            break
+        if re.match(r"^\s*(?:#{1,6}\s|\||[\x60]{3,}|~{3,})", prev):
+            break
+        start -= 1
+
+    prefix_lines = lines[start:lno - 1]
+    if not prefix_lines:
+        return False
+    prefix = " ".join(x.strip() for x in prefix_lines) + " "
+    combined = prefix + current.strip()
+    offset = len(prefix) - (len(current) - len(current.lstrip()))
+
+    covered = False
+    for p in _TLS_PROHIBITION_RE.finditer(combined):
+        opening = p.end() - 1
+        if opening >= len(prefix):
+            continue
+        closing = combined.find(")", opening + 1)
+        if closing < 0:
+            closing = len(combined)
+        inside = combined[opening + 1:closing]
+        # The parenthetical list must contain only examples and explanatory prose.
+        if re.search(r"[.!?](?:\s|$)|[;{}]|\n", inside):
+            continue
+        if re.search(r"(?i)\b(?:but|however|otherwise|instead|then|except|unless|now)\b", inside):
+            continue
+        if all(opening < offset + m.start() and offset + m.end() <= closing for m in matches):
+            covered = True
+            break
+    if covered:
+        return True
+
+    # A prohibition may itself wrap before the parenthetical examples:
+    # "Never disable\n TLS verification (...)" or "Never disable TLS verification (...)"
+    for p in _TLS_PROHIBITION_RE.finditer(combined):
+        opening = p.end() - 1
+        if p.start() >= len(prefix):
+            continue
+        closing = combined.find(")", opening + 1)
+        if closing < 0:
+            continue
+        inside = combined[opening + 1:closing]
+        if re.search(r"(?i)\b(?:but|however|otherwise|instead|then|except|unless|now)\b|[;{}]", inside):
+            continue
+        if all(opening < offset + m.start() and offset + m.end() <= closing for m in matches):
+            return True
+    return False
+
+
 def _scan_text_lines(text: str, path: str, findings: list[Finding]) -> None:
     lines = text.splitlines()
 
@@ -496,6 +599,7 @@ def _scan_text_lines(text: str, path: str, findings: list[Finding]) -> None:
             if (
                 host
                 and host not in SAFE_HTTP_HOSTS
+                and not _is_cloud_metadata_url(line, m)
                 and not host.endswith(".local")
                 and not _is_identifier_or_placeholder_http(line, m, host)
             ):
@@ -511,6 +615,12 @@ def _scan_text_lines(text: str, path: str, findings: list[Finding]) -> None:
                 findings.append(make_finding("SKL007", f"Cleartext external HTTP endpoint 'http://{host}' detected; use HTTPS.", path, line=lno, fix=http_fix))
                 break
         tls_m = TLS_DISABLE_RE.search(line)
+        if (
+            tls_m
+            and path.lower().endswith((".md", ".mdx", ".mdc", ".markdown"))
+            and _wrapped_tls_prohibition(lines, lno)
+        ):
+            tls_m = None
         if tls_m:
             tls_fix = None
             if "verify=False" in tls_m.group(0):

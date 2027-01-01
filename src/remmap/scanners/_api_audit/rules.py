@@ -43,6 +43,7 @@ class Finding:
     cwe: str
     remediation: str
     fix_snippet: str = ""
+    shared_component: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
