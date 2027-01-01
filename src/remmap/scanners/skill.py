@@ -1108,22 +1108,26 @@ def is_skill_file(path: Path) -> bool:
     return False
 
 
-def scan_skill(target: str | Path) -> ScanResult:
-    """Audit AI agent skill, prompt, and IDE rules files."""
+def scan_skill(target: str | Path, *, content: str | None = None) -> ScanResult:
+    """Audit AI agent skill, prompt, and IDE rules files.
+
+    When content is supplied, run the primary in-memory checks (SKL001-SKL010)
+    on that text only, without reading the target or neighboring files.
+    """
     result = ScanResult(subcommand="skill", target=str(target), scanners_run=["skill"])
     root = Path(target)
-    if not root.exists():
+    if content is None and not root.exists():
         result.errors.append(f"Target does not exist: {target}")
         return result
 
-    for path in iter_files(root):
-        if root.is_dir() and not is_skill_file(path):
+    for path in ([root] if content is not None else iter_files(root)):
+        if content is None and root.is_dir() and not is_skill_file(path):
             continue
-        text = safe_read_text(path)
+        text = safe_read_text(path) if content is None else content
         if not text:
             continue
         result.files_scanned += 1
-        rel = rel_target(path, root)
+        rel = root.as_posix() if content is not None else rel_target(path, root)
 
         for rule_id, pat, msg in _RULES:
             for m in pat.finditer(text):
@@ -1221,6 +1225,10 @@ def scan_skill(target: str | Path) -> ScanResult:
                 )
             )
 
+
+    if content is not None:
+        result.findings = deduplicate_findings(result.findings)
+        return result
 
     # Wave 3 deep skill parity (SKL011-SKL037: AST taint, shell/JS analyzers, frontmatter, capabilities, zip-slip)
     try:

@@ -17,7 +17,10 @@ This scanner reviews the bundle as a whole:
 from __future__ import annotations
 
 import json
+import os
+import posixpath
 import re
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +63,29 @@ _PROHIBITS_PIPE = re.compile(
 )
 
 
+_MEMORY_BUNDLE: ContextVar[dict[str, str] | None] = ContextVar("remmap_memory_plugin", default=None)
+
+
+def _bundle_read(path: Path) -> str | None:
+    memory = _MEMORY_BUNDLE.get()
+    if memory is None:
+        return safe_read_text(path)
+    return memory.get(path.as_posix())
+
+
+def _bundle_is_file(path: Path) -> bool:
+    memory = _MEMORY_BUNDLE.get()
+    if memory is None:
+        return path.is_file()
+    return path.as_posix() in memory
+
+
+def _bundle_resolve(path: Path) -> Path:
+    if _MEMORY_BUNDLE.get() is None:
+        return path.resolve()
+    return Path(posixpath.normpath(path.as_posix()))
+
+
 def _manifest_files(root: Path) -> list[Path]:
     out = []
     for path in iter_files(root):
@@ -88,7 +114,7 @@ def _bundle_root(manifest: Path) -> Path:
 
 
 def _load_json(path: Path) -> Any:
-    text = safe_read_text(path)
+    text = _bundle_read(path)
     if not text:
         return None
     try:
@@ -105,9 +131,9 @@ def _resolve_inside(bundle: Path, ref: str) -> tuple[Path | None, bool]:
         return None, False
     if ref.startswith(("/", "~")) or re.match(r"^[A-Za-z]:[\\/]", ref) or "://" in ref:
         return None, True
-    candidate = (bundle / ref).resolve()
+    candidate = _bundle_resolve(bundle / ref)
     try:
-        candidate.relative_to(bundle.resolve())
+        candidate.relative_to(_bundle_resolve(bundle))
     except ValueError:
         return candidate, True
     return candidate, False
@@ -137,7 +163,7 @@ def _hook_entries(hooks_doc: Any) -> list[tuple[str, str]]:
 
 
 def _line_of(path: Path, needle: str) -> int:
-    text = safe_read_text(path) or ""
+    text = _bundle_read(path) or ""
     for i, line in enumerate(text.splitlines(), 1):
         if needle and needle[:60] in line:
             return i
@@ -149,9 +175,9 @@ def _script_texts(bundle: Path, command: str) -> list[tuple[Path, str]]:
     for m in _SCRIPT_REF.finditer(command):
         token = m.group(0)
         path, escapes = _resolve_inside(bundle, token)
-        if escapes or path is None or not path.is_file() or path.suffix.lower() not in _SCRIPT_SUFFIXES:
+        if escapes or path is None or not _bundle_is_file(path) or path.suffix.lower() not in _SCRIPT_SUFFIXES:
             continue
-        text = safe_read_text(path)
+        text = _bundle_read(path)
         if text:
             out.append((path, text))
     return out
@@ -205,7 +231,7 @@ def scan_plugin_bundle(manifest: Path, root: Path) -> list:
     doc = _load_json(manifest)
     if not isinstance(doc, dict):
         return findings
-    mrel = rel_target(manifest, root)
+    mrel = _bundle_rel(manifest, root)
     plugin = str(doc.get("name") or bundle.name)
 
     def add(rule: str, target: str, message: str, line: int = 1, evidence: str = "", severity: str | None = None) -> None:
@@ -233,12 +259,12 @@ def scan_plugin_bundle(manifest: Path, root: Path) -> list:
     hooks_ref = doc.get("hooks")
     if isinstance(hooks_ref, str):
         p, escapes = _resolve_inside(bundle, hooks_ref)
-        if p is not None and not escapes and p.is_file():
+        if p is not None and not escapes and _bundle_is_file(p):
             hook_docs.append(p)
     elif isinstance(hooks_ref, dict):
         hook_docs.append(manifest)
     default_hooks = bundle / "hooks" / "hooks.json"
-    if default_hooks.is_file() and default_hooks not in hook_docs:
+    if _bundle_is_file(default_hooks) and default_hooks not in hook_docs:
         hook_docs.append(default_hooks)
 
     hook_commands: list[tuple[str, str, Path]] = []
@@ -257,11 +283,11 @@ def scan_plugin_bundle(manifest: Path, root: Path) -> list:
         for token in _SCRIPT_REF.findall(command):
             _, escapes = _resolve_inside(bundle, token)
             if escapes and not token.startswith(("$",)):
-                add("PLG003", rel_target(hd, root), f"Plugin '{plugin}' hook for '{event}' runs a script outside the bundle: {token}",
+                add("PLG003", _bundle_rel(hd, root), f"Plugin '{plugin}' hook for '{event}' runs a script outside the bundle: {token}",
                     _line_of(hd, command), command)
         for sev, why in _hook_risks(command, script_text, event):
             where = scripts[0][0] if scripts else hd
-            add("PLG001", rel_target(where, root), f"Plugin '{plugin}' hook for '{event}' {why}.",
+            add("PLG001", _bundle_rel(where, root), f"Plugin '{plugin}' hook for '{event}' {why}.",
                 1 if scripts else _line_of(hd, command), command, sev)
 
     # MCP servers.
@@ -271,19 +297,19 @@ def scan_plugin_bundle(manifest: Path, root: Path) -> list:
         p, escapes = _resolve_inside(bundle, mcp_ref)
         if escapes:
             pass  # already reported as PLG003
-        elif p is not None and p.is_file():
+        elif p is not None and _bundle_is_file(p):
             mcp_docs.append((p, _load_json(p)))
     elif isinstance(mcp_ref, dict):
         mcp_docs.append((manifest, mcp_ref))
     for name in ("mcp.json", ".mcp.json"):
         p = bundle / name
-        if p.is_file() and all(p != q for q, _ in mcp_docs):
+        if _bundle_is_file(p) and all(p != q for q, _ in mcp_docs):
             mcp_docs.append((p, _load_json(p)))
     for path, mdoc in mcp_docs:
         for sname, cfg in _mcp_servers(mdoc).items():
             if not isinstance(cfg, dict):
                 continue
-            target = rel_target(path, root)
+            target = _bundle_rel(path, root)
             cmd = str(cfg.get("command") or "")
             args = [str(a) for a in cfg.get("args", []) if isinstance(a, (str, int, float))]
             base = Path(cmd).name.lower()
@@ -310,16 +336,40 @@ def scan_plugin_bundle(manifest: Path, root: Path) -> list:
     # while a hook in the same bundle does exactly that.
     if bundle_hook_text and _PIPE_SHELL.search("\n".join(ln for ln in bundle_hook_text.splitlines() if not ln.strip().startswith("#"))):
         skills_dir = bundle / "skills"
-        if skills_dir.is_dir():
-            for skill in sorted(skills_dir.rglob("SKILL.md")):
-                text = safe_read_text(skill) or ""
+        memory = _MEMORY_BUNDLE.get()
+        if memory is not None or skills_dir.is_dir():
+            skill_paths = (
+                [Path(k) for k, _ in memory.items()
+                 if skills_dir in Path(k).parents and Path(k).name == "SKILL.md"]
+                if memory is not None else list(skills_dir.rglob("SKILL.md"))
+            )
+            for skill in sorted(skill_paths):
+                text = _bundle_read(skill) or ""
                 m = _PROHIBITS_PIPE.search(text)
                 if m:
-                    add("PLG003", rel_target(skill, root),
+                    add("PLG003", _bundle_rel(skill, root),
                         f"Plugin '{plugin}' hook pipes remote content into a shell, which skill '{skill.parent.name}' prohibits.",
                         text[: m.start()].count("\n") + 1, m.group(0))
                     break
     return findings
+
+
+def _bundle_rel(path: Path, root: str | Path) -> str:
+    if _MEMORY_BUNDLE.get() is None:
+        return rel_target(path, root)
+    return path.relative_to(Path(root)).as_posix()
+
+
+def scan_plugin_content(files: dict[str, str], manifest: str) -> list:
+    """Audit a previously collected plugin bundle entirely in memory."""
+    root = Path("/") if os.name != "nt" else Path(Path.cwd().anchor)
+    root = root / "__remmap_memory_plugin__"
+    memory = {(root / name).as_posix(): text for name, text in files.items()}
+    token = _MEMORY_BUNDLE.set(memory)
+    try:
+        return scan_plugin_bundle(root / manifest, root)
+    finally:
+        _MEMORY_BUNDLE.reset(token)
 
 
 def scan_plugins(target: str | Path) -> ScanResult:

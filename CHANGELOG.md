@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Local agent inventory**: the opt-in, read-only `remmap inventory` command lists user-level agent clients, MCP servers, skills, and plugins at known locations and runs existing security checks locally with redacted output.
 - **Session intent analysis (TRC027-TRC029)**: compares agent tool calls with explicitly declared session limits for tools, read-only operation, and destination domains. These checks are part of the trace scanner in the ai-security module.
 - **Docker socket mounts in AI workloads (MCP047)**: flags MCP servers, agent runtimes, and code-execution sandboxes that mount the host Docker socket through Docker Compose, container launch arguments, or Kubernetes hostPath.
 - **OAuth2 Proxy before AI services (GWY008)**: flags OAuth2 Proxy 7.5.1 through 7.15.4 affected by CVE-2026-162896 when it protects an MCP server, LLM gateway, or model service in Docker Compose, Kubernetes, Helm, or Dockerfiles.

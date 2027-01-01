@@ -232,6 +232,8 @@ See [agent runtime and serving rules](docs/AGENT-RUNTIME-AND-SERVING.md).
 
 To compare recorded agent actions with the tool, read-only, and destination limits declared for each session, see [session intent analysis](docs/TRACE-SESSION-INTENT.md) (`TRC027`–`TRC029`).
 
+To list user-level agent clients, MCP servers, skills, and plugins and check them locally, see [local agent inventory](docs/LOCAL-AGENT-INVENTORY.md) (`remmap inventory --allow-user-inventory`).
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

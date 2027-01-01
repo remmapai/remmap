@@ -781,6 +781,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_rules_list_packs.add_argument("--plugins", action="store_true", help="Also list discovered Python 'remmap.scanners' plugins.")
     p_rules_list_packs.add_argument("-f", "--format", choices=("text", "json"), default="text")
 
+    from remmap.inventory import add_inventory_parser
+
+    add_inventory_parser(sub)
+
     p_plugins = sub.add_parser("plugins", help="Inspect installed Python 'remmap.scanners' scanner plugins.")
     plugins_sub = p_plugins.add_subparsers(dest="plugins_action")
     p_plugins_list = plugins_sub.add_parser("list", help="List installed Python scanner plugins (explicit opt-in required to run).")
@@ -954,6 +958,11 @@ def _handle_watch(args: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.subcommand == "inventory":
+        from remmap.inventory import run_inventory_command
+
+        return run_inventory_command(args)
 
     if args.subcommand == "serve":
         return run_stdio_server()

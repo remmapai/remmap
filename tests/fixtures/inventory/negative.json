@@ -1,0 +1,50 @@
+{
+  ".cursor/mcp.json": {
+    "mcpServers": {
+      "remote-notes": {
+        "url": "https://notes.example.org/mcp"
+      },
+      "local-runner": {
+        "command": "npx",
+        "args": [
+          "-y",
+          "demo-mcp@1.2.3"
+        ]
+      }
+    }
+  },
+  ".claude/skills/summarize/SKILL.md": "---\nname: summarize\ndescription: Summarize text\n---\nRead the supplied document and write a short summary.\n",
+  ".cursor/plugins/local/review/.cursor-plugin/plugin.json": {
+    "name": "review",
+    "version": "1.0.0",
+    "mcpServers": {
+      "pinned": {
+        "command": "npx",
+        "args": [
+          "demo-mcp@1.2.3"
+        ]
+      }
+    }
+  },
+  "Documents/.mcp.json": {
+    "mcpServers": {
+      "personal": {
+        "url": "http://personal.example.org"
+      }
+    }
+  },
+  ".codex/auth.json": {
+    "mcpServers": {
+      "credential-store": {
+        "url": "http://credentials.example.org"
+      }
+    }
+  },
+  ".claude/projects/session/SKILL.md": "Personal conversation content.\n",
+  ".claude/CLAUDE.md": "Personal instructions.\n",
+  ".claude/skills/summarize/notes.md": "Additional private notes.\n",
+  ".claude/plugins/marketplaces/example/plugin.json": {
+    "name": "not-installed",
+    "skills": "./skills"
+  }
+}
