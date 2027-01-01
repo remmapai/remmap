@@ -2332,6 +2332,80 @@ _register(
     ),
 )
 
+_register(
+    RuleMetadata(
+        rule_id='MEM001',
+        scanner="memory_audit",
+        title='Instruction-Like Content in Stored Memory',
+        description='A stored memory or retrieval entry contains instructions to override controls, disclose protected information, or conceal content with hidden Unicode characters.',
+        severity=Severity.HIGH,
+        remediation='Remove or quarantine the entry, verify its origin, and treat retrieved memory as untrusted data.',
+        cwe=('CWE-74',),
+        owasp_agentic=("ASI06",),
+    ),
+    RuleMetadata(
+        rule_id='MEM002',
+        scanner="memory_audit",
+        title='Memory Entry Has No Provenance',
+        description='A stored memory or retrieval entry does not identify the source from which its content originated.',
+        severity=Severity.MEDIUM,
+        remediation='Record an identifiable source for each entry or define a shared source for entries from the same origin.',
+        cwe=('CWE-345',),
+        owasp_agentic=("ASI06",),
+    ),
+    RuleMetadata(
+        rule_id='MEM003',
+        scanner="memory_audit",
+        title='Unverified Memory Entry',
+        description='An active memory or retrieval entry is explicitly marked as unverified or untrusted.',
+        severity=Severity.MEDIUM,
+        remediation='Verify the entry before retrieval, or quarantine it until review is complete.',
+        cwe=('CWE-20',),
+        owasp_agentic=("ASI06",),
+    ),
+    RuleMetadata(
+        rule_id='MEM004',
+        scanner="memory_audit",
+        title='Stale or Expired Memory Entry',
+        description='An active memory or retrieval entry is expired, overdue for review, too old without a retention policy, or has an invalid timestamp.',
+        severity=Severity.MEDIUM,
+        remediation='Delete, refresh, or revalidate the entry and correct invalid timestamps.',
+        cwe=('CWE-459',),
+        owasp_agentic=("ASI06",),
+    ),
+    RuleMetadata(
+        rule_id='MEM005',
+        scanner="memory_audit",
+        title='Memory Retention Is Missing or Unbounded',
+        description='A stored memory entry or memory configuration lacks a finite retention period, or explicitly disables expiration.',
+        severity=Severity.LOW,
+        remediation='Set a positive time-to-live, expiration date, or store-level retention period.',
+        cwe=('CWE-459',),
+        owasp_agentic=("ASI06",),
+    ),
+    RuleMetadata(
+        rule_id='MEM006',
+        scanner="memory_audit",
+        title='Shared Memory Has No Isolation Boundary',
+        description='Shared memory is declared without user or tenant scoping, or user or tenant isolation is explicitly disabled.',
+        severity=Severity.HIGH,
+        remediation='Partition memory by user or tenant and enforce that boundary on every read and write.',
+        cwe=('CWE-668',),
+        owasp_agentic=("ASI06",),
+    ),
+    RuleMetadata(
+        rule_id='MEM007',
+        scanner="memory_audit",
+        title='Retrieved Content Persisted Without Review',
+        description='Retrieved content is stored in memory, or configured or coded to be written back into memory, without review.',
+        severity=Severity.HIGH,
+        remediation='Review retrieved content before persisting it, or place unreviewed content in quarantine.',
+        cwe=('CWE-20',),
+        owasp_agentic=("ASI06",),
+    ),
+)
+
+
 enrich_compliance_metadata(RULES)
 # ---------------------------------------------------------------------------
 # First-Class AI Optimization Pillar Rules (OPT001 - OPT019)

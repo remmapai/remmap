@@ -261,6 +261,20 @@ Run `remmap scan . --only agent_payments` to audit paid-tool and x402 authorizat
 | PAY005 | Agent payments without network or asset restrictions | Allow only approved networks and assets |
 | PAY006 | Repeated identical paid tool calls in a recorded session | Reuse or cache paid results |
 
+### Memory and RAG store audits
+
+Run `remmap scan . --modules memory --fail-on high` to audit local memory and retrieval exports offline. This module is opt-in and is excluded from default scans and preset profiles. See [memory and RAG store audits](docs/MEMORY-AUDIT.md).
+
+| Rule | Detection | Remediation |
+|---|---|---|
+| MEM001 | Instruction-Like Content in Stored Memory | Remove or quarantine the entry, verify its origin, and treat retrieved memory as untrusted data. |
+| MEM002 | Memory Entry Has No Provenance | Record an identifiable source for each entry or define a shared source for entries from the same origin. |
+| MEM003 | Unverified Memory Entry | Verify the entry before retrieval, or quarantine it until review is complete. |
+| MEM004 | Stale or Expired Memory Entry | Delete, refresh, or revalidate the entry and correct invalid timestamps. |
+| MEM005 | Memory Retention Is Missing or Unbounded | Set a positive time-to-live, expiration date, or store-level retention period. |
+| MEM006 | Shared Memory Has No Isolation Boundary | Partition memory by user or tenant and enforce that boundary on every read and write. |
+| MEM007 | Retrieved Content Persisted Without Review | Review retrieved content before persisting it, or place unreviewed content in quarantine. |
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

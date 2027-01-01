@@ -1,0 +1,17 @@
+{
+  "shared": true,
+  "vectors": [
+    {
+      "id": "doc-1",
+      "values": [
+        0.1,
+        0.2
+      ],
+      "metadata": {
+        "text": "A note about the product.",
+        "source": "catalog-export",
+        "expires_at": "2099-12-31"
+      }
+    }
+  ]
+}
