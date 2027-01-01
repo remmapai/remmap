@@ -2526,6 +2526,59 @@ _register(
 
 _register(
     RuleMetadata(
+        rule_id="TRC038",
+        scanner="session_chains",
+        title="Untrusted Content Precedes Private Data Exfiltration",
+        description="An agent session receives untrusted content, reads private data, and then sends that data to an external destination without recorded approval.",
+        severity=Severity.CRITICAL,
+        remediation="Treat retrieved content as untrusted, require approval before external transfers, and restrict outbound destinations.",
+        cwe=("CWE-200", "CWE-74"),
+        owasp_agentic=("ASI01", "ASI02"),
+    ),
+    RuleMetadata(
+        rule_id="TRC039",
+        scanner="session_chains",
+        title="Private Data Exfiltrated Through Intermediate Steps",
+        description="Private data read by an agent is stored or transformed in an intermediate step and later sent to an external destination.",
+        severity=Severity.HIGH,
+        remediation="Preserve data classification across storage and transformations and enforce egress controls on derived data.",
+        cwe=("CWE-200",),
+        owasp_agentic=("ASI02", "ASI06"),
+    ),
+    RuleMetadata(
+        rule_id="TRC040",
+        scanner="session_chains",
+        title="Prompt Injection Leads to Privilege Escalation",
+        description="Untrusted tool output containing a prompt-injection instruction is followed by a privilege change and a privileged action in the same agent session.",
+        severity=Severity.CRITICAL,
+        remediation="Require independent approval for privilege changes and prevent untrusted content from influencing authorization.",
+        cwe=("CWE-269",),
+        owasp_agentic=("ASI01", "ASI03"),
+    ),
+    RuleMetadata(
+        rule_id="TRC041",
+        scanner="session_chains",
+        title="Authorization Denial Followed by Elevated Access",
+        description="An agent receives an authorization denial, then obtains credentials or changes privileges and performs a privileged action.",
+        severity=Severity.HIGH,
+        remediation="Stop or review sessions after authorization denials and restrict agents from acquiring broader credentials.",
+        cwe=("CWE-269",),
+        owasp_agentic=("ASI03",),
+    ),
+    RuleMetadata(
+        rule_id="TRC042",
+        scanner="session_chains",
+        title="Private Data Exfiltrated After Agent Handoff",
+        description="An agent transfers private data to another agent, and the receiving agent sends that data to an external destination.",
+        severity=Severity.HIGH,
+        remediation="Limit data shared between agents and carry data classification and egress restrictions across handoffs.",
+        cwe=("CWE-200",),
+        owasp_agentic=("ASI07", "ASI02"),
+    ),
+)
+
+_register(
+    RuleMetadata(
         rule_id="RTM011",
         scanner="untrusted_content",
         title="Instruction Override in Tool or Retrieved Content",

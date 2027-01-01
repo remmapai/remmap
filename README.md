@@ -306,6 +306,12 @@ Run `remmap scan . --modules untrusted-content` to audit recorded tool results a
 See [untrusted content inspection](docs/UNTRUSTED-CONTENT.md) for details.
 This inspection is excluded from default behavior.
 
+### Session chain analysis
+
+Run `remmap scan . --modules session-chains` to check recorded agent sessions for multi-step data exfiltration and privilege escalation (TRC038-TRC042).
+See [session chain analysis](docs/SESSION-CHAINS.md) for supported inputs and controls.
+This module is excluded from default scans and preset profiles.
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:
