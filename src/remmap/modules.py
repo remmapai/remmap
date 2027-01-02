@@ -175,7 +175,7 @@ MODULES: dict[str, RemMapModule] = {
     ),
     "behavior-baseline": RemMapModule(
         name="behavior-baseline",
-        description="Opt-in offline comparison of agent traces with learned per-agent behavioral baselines (BHV001-BHV004).",
+        description="Opt-in offline comparison of agent traces with learned per-agent behavioral baselines (BHV001-BHV005).",
         scanners=("behavior_baseline",),
         category="AI Security",
     ),

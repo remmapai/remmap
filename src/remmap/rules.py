@@ -2894,6 +2894,15 @@ _register(
         remediation='Check the session for unexpected repetition or diverted activity and apply tool-call limits where appropriate.',
         cwe=(),
     ),
+    RuleMetadata(
+        rule_id='BHV005',
+        scanner='behavior_baseline',
+        title='Agent Tool Transition Outside Learned Behavior',
+        description='An agent session moves between two known tools in an order that the same agent and task type did not use in reviewed reference sessions.',
+        severity=Severity.LOW,
+        remediation='Review the sequence of tool calls and the inputs that led to it. If the sequence is authorized, relearn the behavior baseline from reviewed reference traces.',
+        cwe=(),
+    ),
 )
 
 enrich_compliance_metadata(RULES)

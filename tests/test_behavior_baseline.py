@@ -460,7 +460,7 @@ def test_cli_learning_checking_and_help(project, tmp_path, capsys):
     capsys.readouterr()
     for argv, expected in [
         (["--help"], "behavior-baseline"),
-        (["scan", "--help"], "BHV001-BHV004"),
+        (["scan", "--help"], "BHV001-BHV005"),
         (["modules", "--help"], "behavior-baseline"),
         (["behavior-baseline", "--help"], "learn"),
         (["behavior-baseline", "learn", "--help"], "--min-sessions"),

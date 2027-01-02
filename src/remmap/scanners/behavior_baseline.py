@@ -36,6 +36,7 @@ NEW_TOOL = "BHV001"
 NEW_DESTINATION = "BHV002"
 NEW_WRITE = "BHV003"
 VOLUME = "BHV004"
+NEW_TRANSITION = "BHV005"
 DEFAULT_MIN_SESSIONS = 5
 
 _EXTENSIONS = {".json", ".jsonl", ".ndjson"}
@@ -112,6 +113,8 @@ class _Call:
     target: str
     line: int
     index: int
+    time: float | None = None
+    cid: str | None = None
 
 
 @dataclass
@@ -363,7 +366,13 @@ def _is_write(name: str, args: dict[str, Any], action: Any) -> bool:
 
 
 def _extract(
-    text: str, ext: str, target: str, file_key: str, *, strict: bool = False
+    text: str,
+    ext: str,
+    target: str,
+    file_key: str,
+    *,
+    strict: bool = False,
+    context: Any = None,
 ) -> dict[str, tuple[tuple[str, str], _Session]]:
     """Return sessions with their unhashed profile descriptors."""
     events: list[_Event] = []
@@ -555,6 +564,10 @@ def _extract(
         ):
             excluded.add(key)
 
+    if context is not None:
+        context.add(excluded)
+        from remmap.scanners.behavior_transitions import parse_time
+
     sessions: dict[str, tuple[tuple[str, str], _Session]] = {}
     seen_calls: dict[str, dict[str, str]] = defaultdict(dict)
     for index, event in enumerate(events, 1):
@@ -602,6 +615,8 @@ def _extract(
                     target,
                     event.line,
                     index,
+                    parse_time(event.data) if context is not None else None,
+                    cid if context is not None else None,
                 )
             )
     return {k: v for k, v in sessions.items() if v[1].calls}
@@ -662,6 +677,8 @@ def learn_baseline(
     salt: str | None = None,
     agent: str | None = None,
     allow_tools: list[str] | None = None,
+    learn_transitions: bool = False,
+    cross_file: bool = False,
 ) -> tuple[dict[str, Any], dict[str, int]]:
     """Learn profiles from reviewed reference traces. The input is never modified."""
     if isinstance(min_sessions, bool) or not isinstance(min_sessions, int) or min_sessions < 2:
@@ -676,13 +693,24 @@ def learn_baseline(
     _check_root(root)
     salt = salt if salt is not None else secrets.token_hex(16)
     profiles: dict[str, dict[str, Any]] = defaultdict(
-        lambda: {"counts": [], "tools": {}, "sessions": set(), "tasks": set()}
+        lambda: {
+            "counts": [],
+            "tools": {},
+            "sessions": set(),
+            "tasks": set(),
+            "sequences": [],
+        }
     )
     seen: set[str] = set()
     read_files = 0
     excluded = 0
     unnamed = 0
     unnamed_agent = json.dumps([None])
+    collected: list[Any] = []
+    from remmap.scanners.behavior_transitions import Context, Fragment, merge
+
+    context = Context() if cross_file else None
+    consumed: list[Any] = []
     for path in _files(root):
         if path.name == BASELINE_NAME:
             continue
@@ -698,35 +726,60 @@ def learn_baseline(
             continue
         rel = rel_target(path, root)
         try:
-            extracted = _extract(text, path.suffix.lower(), rel, content_hash, strict=True)
+            extracted = _extract(
+                text, path.suffix.lower(), rel, content_hash, strict=True, context=context
+            )
         except _ERRORS:
             raise ValueError(f"{rel}: unable to learn from invalid reference file") from None
         if extracted:
             read_files += 1
         for key, (descriptor, session) in extracted.items():
-            if session.excluded:
-                excluded += 1
-                continue
-            if descriptor[0] == unnamed_agent:
-                if agent is None:
-                    unnamed += 1
-                    continue
+            session_key = json.loads(key)[0]
+            fragment = Fragment(session_key, descriptor, session, rel)
+            # Preserve the original input order unless combining files was requested.
+            if cross_file:
+                collected.append(fragment)
+            else:
+                consumed.append(fragment)
+
+    if context is not None:
+        for fragment in collected:
+            resolved = context.resolve(fragment)
+            descriptor = resolved.descriptor
+            if descriptor[0] == unnamed_agent and agent is not None:
                 descriptor = (json.dumps([agent], ensure_ascii=True), descriptor[1])
-            profile_id = _digest(salt, "profile", *descriptor)
-            profile = profiles[profile_id]
-            profile["counts"].append(len(session.calls))
-            # Fragments sharing an explicit session identifier are not independent reference sessions.
-            profile["sessions"].add(json.loads(key)[0])
-            profile["tasks"].add(descriptor[1])
-            for call in session.calls:
-                tool_id = _digest(salt, "tool", call.tool)
-                tool = profile["tools"].setdefault(
-                    tool_id,
-                    {"writes": False, "destinations": set(), "browsing": _browsing(call.tool)},
-                )
-                tool["writes"] = tool["writes"] or call.write
-                for host in call.hosts:
-                    tool["destinations"].add(_digest(salt, "destination", host))
+            resolved.descriptor = descriptor
+            resolved.profile_id = _digest(salt, "profile", *descriptor)
+            consumed.append(resolved)
+        consumed = merge(consumed)
+
+    for fragment in consumed:
+        descriptor, session = fragment.descriptor, fragment.data
+        if session.excluded:
+            excluded += 1
+            continue
+        if descriptor[0] == unnamed_agent:
+            if agent is None:
+                unnamed += 1
+                continue
+            descriptor = (json.dumps([agent], ensure_ascii=True), descriptor[1])
+        profile_id = _digest(salt, "profile", *descriptor)
+        profile = profiles[profile_id]
+        profile["counts"].append(len(session.calls))
+        # Fragments sharing an explicit session identifier are not independent reference sessions.
+        profile["sessions"].add(fragment.session)
+        profile["tasks"].add(descriptor[1])
+        if learn_transitions:
+            profile["sequences"].append((fragment.session, session.calls))
+        for call in session.calls:
+            tool_id = _digest(salt, "tool", call.tool)
+            tool = profile["tools"].setdefault(
+                tool_id,
+                {"writes": False, "destinations": set(), "browsing": _browsing(call.tool)},
+            )
+            tool["writes"] = tool["writes"] or call.write
+            for host in call.hosts:
+                tool["destinations"].add(_digest(salt, "destination", host))
 
     saved = []
     insufficient = 0
@@ -756,13 +809,20 @@ def learn_baseline(
                     "open_destinations": False,
                 }
         tools = dict(sorted(tools.items()))
-        saved.append({
+        saved_profile: dict[str, Any] = {
             "profile": profile_id,
             "sessions": session_count,
             "max_calls": max(counts),
             "call_limit": _threshold(counts),
             "tools": tools,
-        })
+        }
+        if learn_transitions:
+            from remmap.scanners import behavior_transitions
+
+            saved_profile["transitions"] = behavior_transitions.learn(
+                profile["sequences"], salt, allow_tools or []
+            )
+        saved.append(saved_profile)
         if agent is not None:
             for task in sorted(profile["tasks"]):
                 if profile_id == _digest(salt, "profile", json.dumps([agent], ensure_ascii=True), task):
@@ -775,6 +835,8 @@ def learn_baseline(
     baseline: dict[str, Any] = {"format": FORMAT, "version": 1, "salt": salt, "profiles": saved}
     if aliases:
         baseline["unnamed_aliases"] = aliases
+    if cross_file:
+        baseline["cross_file"] = True
     summary = {
         "files": read_files,
         "profiles": len(saved),
@@ -847,6 +909,13 @@ def load_baseline(path: str | Path) -> dict[str, Any]:
                 or not isinstance(tool.get("open_destinations", False), bool)
             ):
                 raise ValueError("invalid behavior baseline tool profile")
+        if "transitions" in profile:
+            from remmap.scanners import behavior_transitions
+
+            if not behavior_transitions.validate(profile["transitions"], profile["tools"]):
+                raise ValueError("invalid behavior baseline transitions")
+    if "cross_file" in data and not isinstance(data["cross_file"], bool):
+        raise ValueError("invalid behavior baseline cross-file setting")
     aliases = data.get("unnamed_aliases", {})
     if not isinstance(aliases, dict) or not all(
         _hash(k) and _hash(v) and v in seen and k not in seen for k, v in aliases.items()
@@ -937,11 +1006,18 @@ def compare_session(
                 },
             )
         )
+    if "transitions" in profile:
+        from remmap.scanners import behavior_transitions
+
+        findings.extend(behavior_transitions.compare(session, profile, salt))
     return findings
 
 
 def analyze(
-    target: str | Path, baseline: str | Path | None = None
+    target: str | Path,
+    baseline: str | Path | None = None,
+    *,
+    cross_file: bool = False,
 ) -> tuple[ScanResult, dict[str, Any]]:
     result = ScanResult(
         subcommand="behavior_baseline",
@@ -997,8 +1073,28 @@ def analyze(
     if explicit is not None and get(explicit) is None:
         return result, summary
 
+    from remmap.scanners.behavior_transitions import Context, Fragment, merge
+
     seen: dict[Path, set[str]] = defaultdict(set)
     direct = root.is_file()
+    grouped: dict[Path, list[Any]] = defaultdict(list)
+    contexts: dict[Path, Any] = {}
+
+    profile_cache: dict[int, dict[str, dict[str, Any]]] = {}
+
+    def compare_fragment(fragment: Any, model: dict[str, Any]) -> None:
+        if id(model) not in profile_cache:
+            profile_cache[id(model)] = {p["profile"]: p for p in model["profiles"]}
+        profiles = profile_cache[id(model)]
+        aliases = model.get("unnamed_aliases", {})
+        salt = model["salt"]
+        profile_id = _digest(salt, "profile", *fragment.descriptor)
+        profile = profiles.get(aliases.get(profile_id, profile_id))
+        if profile is None:
+            summary["sessions_without_profile"] += 1
+            return
+        summary["compared_sessions"] += 1
+        result.findings.extend(compare_session(fragment.data, profile, salt))
 
     for path in _files(root):
         if path.suffix.lower() not in _EXTENSIONS:
@@ -1016,6 +1112,8 @@ def analyze(
         model = get(selected)
         if model is None:
             continue
+        combine = cross_file or model.get("cross_file", False)
+        context = contexts.setdefault(selected, Context()) if combine else None
         rel = rel_target(path, root)
         try:
             text = _read(path)
@@ -1025,25 +1123,42 @@ def analyze(
             seen[selected].add(content_hash)
             if not text.strip():
                 continue
-            extracted = _extract(text, path.suffix.lower(), rel, content_hash)
+            # Keep metadata only if the entire file is parsed successfully.
+            local_context = Context() if combine else None
+            extracted = _extract(
+                text, path.suffix.lower(), rel, content_hash, context=local_context
+            )
         except _ERRORS:
             if direct:
                 result.errors.append(f"{rel}: invalid or unreadable behavior analysis input")
             continue
+        if context is not None and local_context is not None:
+            context.add(local_context.excluded)
         if extracted:
             result.files_scanned += 1
-        profiles = {p["profile"]: p for p in model["profiles"]}
-        aliases = model.get("unnamed_aliases", {})
+        # By default, separate files remain separate even when they reuse a session identifier.
+        for key, (descriptor, session) in extracted.items():
+            fragment = Fragment(json.loads(key)[0], descriptor, session, rel)
+            if combine:
+                grouped[selected].append(fragment)
+            else:
+                compare_fragment(fragment, model)
+
+    for selected, fragments in grouped.items():
+        model = loaded[selected]
+        if model is None:
+            continue
         salt = model["salt"]
-        # Separate files remain separate even when exported fragments reuse a session identifier.
-        for descriptor, session in extracted.values():
-            profile_id = _digest(salt, "profile", *descriptor)
-            profile = profiles.get(aliases.get(profile_id, profile_id))
-            if profile is None:
-                summary["sessions_without_profile"] += 1
-                continue
-            summary["compared_sessions"] += 1
-            result.findings.extend(compare_session(session, profile, salt))
+        aliases = model.get("unnamed_aliases", {})
+        for fragment in fragments:
+            resolved = contexts[selected].resolve(fragment)
+            profile_id = _digest(salt, "profile", *resolved.descriptor)
+            resolved.profile_id = aliases.get(profile_id, profile_id)
+            fragment.descriptor = resolved.descriptor
+            fragment.data = resolved.data
+            fragment.profile_id = resolved.profile_id
+        for fragment in merge(fragments):
+            compare_fragment(fragment, model)
 
     result.findings = deduplicate_findings(result.findings)
     result.findings.sort(key=lambda f: (f.target, f.line, f.rule_id, f.message))
@@ -1098,7 +1213,7 @@ def save_baseline(
 def add_parser(sub: Any) -> None:
     description = (
         "Learn offline per-agent behavior baselines from reviewed traces and compare recorded sessions "
-        "against them (BHV001-BHV004)."
+        "against them (BHV001-BHV005)."
     )
     parser = sub.add_parser(
         "behavior-baseline", help=description, description=description
@@ -1146,6 +1261,16 @@ def add_parser(sub: Any) -> None:
         help="Include an authorized tool that is absent from reference traces in every learned profile; repeat for multiple tools.",
     )
     learn.add_argument(
+        "--learn-transitions",
+        action="store_true",
+        help="Also learn transitions between successive tools and enable BHV005 for this baseline.",
+    )
+    learn.add_argument(
+        "--cross-file",
+        action="store_true",
+        help="Combine fragments with the same explicit session or trace identifier and save this setting in the baseline.",
+    )
+    learn.add_argument(
         "--force",
         action="store_true",
         help="Replace an existing valid behavior baseline.",
@@ -1171,6 +1296,11 @@ def add_parser(sub: Any) -> None:
         help=f"Baseline file; otherwise discover the nearest {BASELINE_NAME} within the target.",
     )
     check.add_argument(
+        "--cross-file",
+        action="store_true",
+        help="Combine fragments with the same explicit session or trace identifier for this comparison.",
+    )
+    check.add_argument(
         "-f",
         "--format",
         choices=("text", "json"),
@@ -1182,7 +1312,14 @@ def add_parser(sub: Any) -> None:
 def run(args: argparse.Namespace) -> int:
     if args.behavior_action == "learn":
         try:
-            data, summary = learn_baseline(args.path, min_sessions=args.min_sessions, agent=args.agent, allow_tools=args.allow_tool)
+            data, summary = learn_baseline(
+                args.path,
+                min_sessions=args.min_sessions,
+                agent=args.agent,
+                allow_tools=args.allow_tool,
+                learn_transitions=getattr(args, "learn_transitions", False),
+                cross_file=getattr(args, "cross_file", False),
+            )
             save_baseline(data, args.output, force=args.force)
         except FileExistsError:
             print(
@@ -1215,7 +1352,9 @@ def run(args: argparse.Namespace) -> int:
             print(f"Excluded {summary['excluded_sessions']} marked session(s).")
         return 0
 
-    result, summary = analyze(args.path, args.baseline)
+    result, summary = analyze(
+        args.path, args.baseline, cross_file=getattr(args, "cross_file", False)
+    )
     if not summary["baselines"] and not result.errors:
         result.errors.append(
             f"no behavior baseline found; create {BASELINE_NAME} with remmap behavior-baseline learn "

@@ -22,6 +22,7 @@ The baseline is never updated automatically from the traces being checked.
 | BHV002 | A known tool contacts a destination absent from that tool's learned behavior. | Medium |
 | BHV003 | A known tool performs a write action that it did not perform in the reference sessions. | Medium |
 | BHV004 | A session records substantially more tool calls than the agent's reference sessions. | Low |
+| BHV005 | The agent moves between two known tools in an order absent from its learned profile. Requires `--learn-transitions`. | Low |
 
 A deviation is a signal for review, not proof of malicious activity.
 For BHV001 through BHV003, repeated deviations are grouped by rule and tool within each session and file.
@@ -72,7 +73,7 @@ Mark a reference session as excluded with `baseline_exclude: true` on a session 
 Messages from assistants and tools, and tool results, cannot exclude a session.
 
 Use complete sessions where possible.
-Each evaluated file is analyzed separately, even if several files reuse a session identifier.
+By default, each evaluated file is analyzed separately, even if several files reuse a session identifier. See [cross-file session analysis](#cross-file-session-analysis) to combine exported fragments.
 Within a file, events are grouped by `session_id`, `sessionId`, or the `session.id` attribute, otherwise by `trace_id` or `traceId`.
 Events without identifiers share one session within that file.
 Each agent and task type within a session has a separate call count.
@@ -97,6 +98,45 @@ remmap behavior-baseline learn reference/ --allow-tool search_archive --output t
 This adds exact tool names to every learned profile.
 It does not change tools already learned from reference sessions.
 For a newly added tool, write detection uses the tool name, and recorded network destinations remain subject to BHV002.
+
+## Learned tool transitions
+
+Add `--learn-transitions` when learning a behavior baseline to compare the order of tool calls:
+
+```bash
+remmap behavior-baseline learn reference/ --learn-transitions --output traces/remmap-behavior-baseline.json
+```
+
+Existing baselines and baselines learned without this option do not report BHV005.
+
+When enabled, RemMap evaluates tool sequences against the learned profile. If two known tools occur in succession in an order absent from the learned profile for that specific agent and task type, RemMap reports BHV005 with low severity. For example, if reference sessions use `read_file`, then `review_changes`, then `write_file`, a later session moving directly from `read_file` to `write_file` produces BHV005.
+
+BHV005 is advisory. Review the session to verify the behavior. If the session is authorized, relearn the baseline from the reviewed traces.
+
+Transition checks use the following rules:
+- Calls in the same recorded event are treated as parallel; no transition is checked between tools within that event.
+- Consecutive steps with the same set of tools are collapsed, so repeated polling does not create transitions.
+- Only tools followed by other tools in at least two distinct reference sessions are checked as the start of a transition.
+- If a tool preceded at least four different tools and at least half of those successors appeared in only one reference session, transitions from that source are not reported.
+- Transitions involving an unfamiliar tool are not reported as BHV005; BHV001 reports the unfamiliar tool.
+- Tools added with `--allow-tool` that were absent from reference traces do not produce BHV005.
+
+For exceptionally large parallel batches (more than 4096 possible pairs), only the first 64 distinct tools in each batch are compared. RemMap saves only salted hashes for these transitions.
+
+## Cross-file session analysis
+
+By default, RemMap analyzes each file separately. Use the `--cross-file` flag during learning to combine reference fragments and save the setting for later scans and checks. This option can be combined with `--learn-transitions`. To enable cross-file analysis for a single comparison, including with an older baseline, use `check --cross-file`.
+
+Use this option only when exported identifiers uniquely identify sessions. When combining fragments:
+- Only fragments with the same explicit session identifier, or the same trace identifier when no session identifier is present, are combined.
+- Files without identifiers remain separate.
+- Each fragment must identify the same agent and task type. RemMap does not infer an agent or task type from another file.
+- Sidechain conversations remain separate.
+- Files using different discovered baselines remain separate.
+
+If every call has a recorded time, calls are ordered by time. Supported time fields are `startTimeUnixNano`, `timestamp`, `start_time`, and `startTime`. Both numeric times and ISO 8601 timestamps with a timezone are supported. If any call has no recorded time, fragments are ordered by natural file path order, so `part-2.jsonl` precedes `part-10.jsonl`.
+
+Calls with the same call identifier and tool in different files are counted once. Learning excludes a combined session if any fragment marks that session with `baseline_exclude: true`. BHV004 counts calls across the combined session. Learn with `--cross-file` as well when evaluating complete sessions so that the volume threshold reflects complete sessions.
 
 ## Supported formats and precision
 

@@ -369,6 +369,7 @@ This module is excluded from default scans and preset profiles.
 
 Run `remmap behavior-baseline learn reference/ --output traces/remmap-behavior-baseline.json` to learn per-agent behavior from reviewed traces, then `remmap scan traces/ --modules behavior-baseline --fail-on none` to compare recorded sessions.
 See [learned agent behavior baselines](docs/BEHAVIOR-BASELINE.md) for supported traces and thresholds.
+Add `--learn-transitions` to learn the order of tool calls, or `--cross-file` to combine fragments of the same session across files.
 This module is excluded from default scans and preset profiles.
 
 ## Output Formats & CI Gating
