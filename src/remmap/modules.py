@@ -155,13 +155,19 @@ MODULES: dict[str, RemMapModule] = {
         scanners=("signed_handoffs",),
         category="AI Security",
     ),
+    "trajectory-analysis": RemMapModule(
+        name="trajectory-analysis",
+        description="Opt-in offline analysis of agent trajectory latency and failure modes (TRJ001-TRJ006).",
+        scanners=("trajectory_analysis",),
+        category="AI Optimization",
+    ),
 }
 
 PROFILES: dict[str, tuple[str, ...]] = {
     "agent": ("ai-security", "finops", "redteam"),
     "enterprise": ("ai-security", "infra", "supply-chain", "deps", "secrets", "compliance", "network"),
     "network": ("network", "infra"),
-    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents", "mcp-lock", "provenance", "semantic-cache", "signed-handoffs"}),
+    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents", "mcp-lock", "provenance", "semantic-cache", "signed-handoffs", "trajectory-analysis"}),
 }
 
 

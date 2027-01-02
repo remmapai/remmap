@@ -345,6 +345,13 @@ Use `remmap handoff verify records.jsonl` to verify a hash-chained record file c
 See [signed handoff checks](docs/SIGNED-HANDOFFS.md) for supported inputs and the record format.
 These checks are excluded from default scans and preset profiles.
 
+### Trajectory latency and failure modes
+
+Run `remmap scan . --modules trajectory-analysis --fail-on none` to analyze recorded agent trajectories offline.
+Use `remmap trajectory-report traces/ --format json` for a summary of time by tool and model and of grouped failures.
+See [trajectory analysis](docs/TRAJECTORY-ANALYSIS.md) for supported inputs and optional span attributes.
+This module is excluded from default scans and preset profiles.
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

@@ -2723,6 +2723,62 @@ _register(
 )
 
 
+_register(
+    RuleMetadata(
+        rule_id='TRJ001',
+        scanner='trajectory_analysis',
+        title='Independent Agent Tool Calls Executed Serially',
+        description='Successful independent tool calls with no recorded dependency ran one after another.',
+        severity=Severity.LOW,
+        remediation='Verify that the calls are independent and do not change shared state, then execute them concurrently with a bounded concurrency limit.',
+        cwe=(),
+    ),
+    RuleMetadata(
+        rule_id='TRJ002',
+        scanner='trajectory_analysis',
+        title='Cumulative Agent Latency Concentrated in One Operation',
+        description='A single tool or model accounts for most of the accumulated execution time across recorded agent trajectories.',
+        severity=Severity.LOW,
+        remediation='Review the attributed tool or model, cache reusable results, reduce unnecessary calls, or move suitable work to a faster model or service.',
+        cwe=(),
+    ),
+    RuleMetadata(
+        rule_id='TRJ003',
+        scanner='trajectory_analysis',
+        title='Repeated Agent Failures with a Shared Cause',
+        description='Recorded tool or model failures repeat the same failure class and normalized root cause, outside retry storms.',
+        severity=Severity.LOW,
+        remediation='Address the shared cause, such as request timeouts, provider rate limits, or input and output schemas, before rerunning affected operations.',
+        cwe=(),
+    ),
+    RuleMetadata(
+        rule_id='TRJ004',
+        scanner='trajectory_analysis',
+        title='Unhandled Tool Error Forwarded to a Model',
+        description='A tool error was passed to a subsequent model call without a recorded handling, recovery, or fallback step.',
+        severity=Severity.LOW,
+        remediation='Handle tool errors before sending them to a model: sanitize the error, provide a bounded recovery instruction, use a fallback, or stop the run.',
+        cwe=(),
+    ),
+    RuleMetadata(
+        rule_id='TRJ005',
+        scanner='trajectory_analysis',
+        title='Tail Latency in Repeated Agent Operations',
+        description='Repeated calls to the same tool or model show tail latency substantially higher than their median duration.',
+        severity=Severity.LOW,
+        remediation='Investigate queueing, cold starts, input size, and provider variability for the affected operation; consider caching or a timeout appropriate to its latency distribution.',
+        cwe=(),
+    ),
+    RuleMetadata(
+        rule_id='TRJ006',
+        scanner='trajectory_analysis',
+        title='Configured Agent Fallback Did Not Trigger',
+        description='An agent tool or model call failed and declared an applicable fallback, but the recorded trajectory shows neither the fallback nor recovery.',
+        severity=Severity.LOW,
+        remediation='Check fallback trigger conditions and error propagation, and verify with a recorded failure that the configured fallback runs.',
+        cwe=(),
+    ),
+)
 enrich_compliance_metadata(RULES)
 # ---------------------------------------------------------------------------
 # First-Class AI Optimization Pillar Rules (OPT001 - OPT019)

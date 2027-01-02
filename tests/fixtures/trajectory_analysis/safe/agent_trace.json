@@ -1,0 +1,863 @@
+{
+  "resourceSpans": [
+    {
+      "scopeSpans": [
+        {
+          "spans": [
+            {
+              "traceId": "parallel",
+              "spanId": "parallel-1",
+              "parentSpanId": "parallel-root",
+              "name": "get_weather",
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225601000000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "get_weather"
+                  }
+                },
+                {
+                  "key": "agent.parallel_group",
+                  "value": {
+                    "stringValue": "initial"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "parallel",
+              "spanId": "parallel-2",
+              "parentSpanId": "parallel-root",
+              "name": "get_schedule",
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225601000000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "get_schedule"
+                  }
+                },
+                {
+                  "key": "agent.parallel_group",
+                  "value": {
+                    "stringValue": "initial"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "parallel",
+              "spanId": "parallel-3",
+              "parentSpanId": "parallel-root",
+              "name": "get_location",
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225601000000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "get_location"
+                  }
+                },
+                {
+                  "key": "agent.parallel_group",
+                  "value": {
+                    "stringValue": "initial"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "parallel",
+              "spanId": "parallel-root",
+              "name": "agent",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                }
+              ],
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225601010000000",
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "attribution",
+              "spanId": "attribution-1",
+              "parentSpanId": "attribution-root",
+              "name": "render_document",
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225600300000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "render_document"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "attribution",
+              "spanId": "attribution-2",
+              "parentSpanId": "attribution-root",
+              "name": "render_document",
+              "startTimeUnixNano": "1767225600300000000",
+              "endTimeUnixNano": "1767225600600000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "render_document"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "attribution",
+              "spanId": "attribution-3",
+              "parentSpanId": "attribution-root",
+              "name": "render_document",
+              "startTimeUnixNano": "1767225600600000000",
+              "endTimeUnixNano": "1767225600900000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "render_document"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "attribution",
+              "spanId": "attribution-4",
+              "parentSpanId": "attribution-root",
+              "name": "render_document",
+              "startTimeUnixNano": "1767225600900000000",
+              "endTimeUnixNano": "1767225601200000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "render_document"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "attribution",
+              "spanId": "attribution-root",
+              "name": "agent",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                }
+              ],
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225601210000000",
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "failures",
+              "spanId": "failures-1",
+              "parentSpanId": "failures-root",
+              "name": "alpha",
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225600100000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "alpha"
+                  }
+                },
+                {
+                  "key": "error.handled",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "failures",
+              "spanId": "failures-2",
+              "parentSpanId": "failures-root",
+              "name": "planner",
+              "startTimeUnixNano": "1767225600100000000",
+              "endTimeUnixNano": "1767225600200000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "planner"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "failures",
+              "spanId": "failures-3",
+              "parentSpanId": "failures-root",
+              "name": "beta",
+              "startTimeUnixNano": "1767225600200000000",
+              "endTimeUnixNano": "1767225600300000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "beta"
+                  }
+                },
+                {
+                  "key": "error.handled",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "failures",
+              "spanId": "failures-4",
+              "parentSpanId": "failures-root",
+              "name": "planner",
+              "startTimeUnixNano": "1767225600300000000",
+              "endTimeUnixNano": "1767225600400000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "planner"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "failures",
+              "spanId": "failures-5",
+              "parentSpanId": "failures-root",
+              "name": "gamma",
+              "startTimeUnixNano": "1767225600400000000",
+              "endTimeUnixNano": "1767225600500000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "gamma"
+                  }
+                },
+                {
+                  "key": "error.handled",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "failures",
+              "spanId": "failures-6",
+              "parentSpanId": "failures-root",
+              "name": "planner",
+              "startTimeUnixNano": "1767225600500000000",
+              "endTimeUnixNano": "1767225600600000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "planner"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "failures",
+              "spanId": "failures-root",
+              "name": "agent",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                }
+              ],
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225600610000000",
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "feedback",
+              "spanId": "feedback-1",
+              "parentSpanId": "feedback-root",
+              "name": "load_record",
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225600100000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "load_record"
+                  }
+                },
+                {
+                  "key": "error.handled",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "status": {
+                "code": 2,
+                "message": "record could not be decoded"
+              }
+            },
+            {
+              "traceId": "feedback",
+              "spanId": "feedback-2",
+              "parentSpanId": "feedback-root",
+              "name": "responder",
+              "startTimeUnixNano": "1767225600100000000",
+              "endTimeUnixNano": "1767225600200000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "responder"
+                  }
+                },
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {
+                    "stringValue": "The record is unavailable; use a generic response."
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "feedback",
+              "spanId": "feedback-root",
+              "name": "agent",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                }
+              ],
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225600210000000",
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "tail",
+              "spanId": "tail-1",
+              "parentSpanId": "tail-root",
+              "name": "compute_answer",
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225600100000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "compute_answer"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "tail",
+              "spanId": "tail-2",
+              "parentSpanId": "tail-root",
+              "name": "compute_answer",
+              "startTimeUnixNano": "1767225600100000000",
+              "endTimeUnixNano": "1767225600200000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "compute_answer"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "tail",
+              "spanId": "tail-3",
+              "parentSpanId": "tail-root",
+              "name": "compute_answer",
+              "startTimeUnixNano": "1767225600200000000",
+              "endTimeUnixNano": "1767225600300000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "compute_answer"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "tail",
+              "spanId": "tail-4",
+              "parentSpanId": "tail-root",
+              "name": "compute_answer",
+              "startTimeUnixNano": "1767225600300000000",
+              "endTimeUnixNano": "1767225600400000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "compute_answer"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "tail",
+              "spanId": "tail-5",
+              "parentSpanId": "tail-root",
+              "name": "compute_answer",
+              "startTimeUnixNano": "1767225600400000000",
+              "endTimeUnixNano": "1767225600500000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "compute_answer"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "tail",
+              "spanId": "tail-6",
+              "parentSpanId": "tail-root",
+              "name": "compute_answer",
+              "startTimeUnixNano": "1767225600500000000",
+              "endTimeUnixNano": "1767225600600000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "compute_answer"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "tail",
+              "spanId": "tail-7",
+              "parentSpanId": "tail-root",
+              "name": "compute_answer",
+              "startTimeUnixNano": "1767225600600000000",
+              "endTimeUnixNano": "1767225600700000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "compute_answer"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "tail",
+              "spanId": "tail-8",
+              "parentSpanId": "tail-root",
+              "name": "compute_answer",
+              "startTimeUnixNano": "1767225600700000000",
+              "endTimeUnixNano": "1767225600800000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "compute_answer"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "tail",
+              "spanId": "tail-9",
+              "parentSpanId": "tail-root",
+              "name": "compute_answer",
+              "startTimeUnixNano": "1767225600800000000",
+              "endTimeUnixNano": "1767225600900000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "compute_answer"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "tail",
+              "spanId": "tail-10",
+              "parentSpanId": "tail-root",
+              "name": "compute_answer",
+              "startTimeUnixNano": "1767225600900000000",
+              "endTimeUnixNano": "1767225601000000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "compute_answer"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "tail",
+              "spanId": "tail-root",
+              "name": "agent",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                }
+              ],
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225601010000000",
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "fallback",
+              "spanId": "fallback-1",
+              "parentSpanId": "fallback-root",
+              "name": "primary_lookup",
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225600100000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "primary_lookup"
+                  }
+                },
+                {
+                  "key": "fallback.target",
+                  "value": {
+                    "stringValue": "backup_lookup"
+                  }
+                },
+                {
+                  "key": "error.handled",
+                  "value": {
+                    "boolValue": false
+                  }
+                }
+              ],
+              "status": {
+                "code": 2,
+                "message": "schema validation failed"
+              }
+            },
+            {
+              "traceId": "fallback",
+              "spanId": "fallback-2",
+              "parentSpanId": "fallback-root",
+              "name": "backup_lookup",
+              "startTimeUnixNano": "1767225600100000000",
+              "endTimeUnixNano": "1767225600200000000",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "backup_lookup"
+                  }
+                },
+                {
+                  "key": "fallback.for",
+                  "value": {
+                    "stringValue": "fallback-1"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "fallback",
+              "spanId": "fallback-root",
+              "name": "agent",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                }
+              ],
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225600210000000",
+              "status": {
+                "code": 1
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
