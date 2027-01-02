@@ -3421,4 +3421,16 @@ _register(
     ),
 )
 
+_register(
+    RuleMetadata(
+        rule_id="MMON007",
+        scanner="mcp_lock",
+        title="MCP Tool Lockfile Missing, Invalid, or Unverifiable",
+        description="An MCP tool lockfile is missing or invalid, or a pinned tool definition file cannot be read or parsed.",
+        severity=Severity.CRITICAL,
+        remediation="Restore the lockfile and pinned tool definitions, or review the current definitions and regenerate the lockfile with remmap mcp lock.",
+        cwe=("CWE-345",),
+    ),
+)
+
 enrich_compliance_metadata(RULES)

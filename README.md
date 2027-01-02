@@ -320,6 +320,12 @@ Run `remmap scan . --modules browser-agents` to check browser and computer-use a
 See [browser and computer-use agent checks](docs/BROWSER-AGENTS.md) for supported inputs and controls.
 This module is excluded from default scans and preset profiles.
 
+### MCP tool-definition lockfile
+
+Run `remmap mcp lock tools.json` to pin approved MCP tool definitions in a committed `remmap-mcp.lock.json`, then run `remmap mcp lock --check` in CI to detect added, removed, or changed tools.
+The opt-in scan `remmap scan . --modules mcp-lock --fail-on critical` applies MMON003, MMON004, and MMON007.
+See [MCP tool-definition lockfile](docs/MCP-LOCKFILE.md) for supported inputs and lockfile updates.
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

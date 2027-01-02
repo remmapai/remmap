@@ -339,6 +339,13 @@ def scan_auto(target: str | Path, *, allowed_scanners: set[str] | None = None) -
         combined.files_scanned += browser_res.files_scanned
         combined.errors.extend(browser_res.errors)
         combined.findings.extend(browser_res.findings)
+    if allowed_scanners is not None and "mcp_lock" in allowed_scanners:
+        from remmap.scanners.mcp_lock import scan_mcp_lock
+        lock_res = scan_mcp_lock(root)
+        combined.scanners_run.append("mcp_lock")
+        combined.files_scanned += lock_res.files_scanned
+        combined.errors.extend(lock_res.errors)
+        combined.findings.extend(lock_res.findings)
     from remmap.scanners.agent_runtime_checks import append_agent_runtime_checks
     for runtime_module in ("a2a", "gateway"):
         if runtime_module not in needed and (allowed_scanners is None or runtime_module in allowed_scanners):

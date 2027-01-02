@@ -131,13 +131,19 @@ MODULES: dict[str, RemMapModule] = {
         scanners=("browser_agents",),
         category="AI Security",
     ),
+    "mcp-lock": RemMapModule(
+        name="mcp-lock",
+        description="Opt-in offline verification of MCP tool definitions against committed lockfiles (MMON003, MMON004, MMON007).",
+        scanners=("mcp_lock",),
+        category="AI Security",
+    ),
 }
 
 PROFILES: dict[str, tuple[str, ...]] = {
     "agent": ("ai-security", "finops", "redteam"),
     "enterprise": ("ai-security", "infra", "supply-chain", "deps", "secrets", "compliance", "network"),
     "network": ("network", "infra"),
-    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents"}),
+    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents", "mcp-lock"}),
 }
 
 

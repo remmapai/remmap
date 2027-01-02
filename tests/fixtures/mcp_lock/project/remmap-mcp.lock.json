@@ -1,0 +1,90 @@
+{
+  "algorithm": "sha256",
+  "files": {
+    "recorded-tools.jsonl": [
+      {
+        "server": null,
+        "tools": {
+          "search_notes": {
+            "definition": {
+              "annotations": {
+                "readOnlyHint": true
+              },
+              "description": "Search saved notes.",
+              "inputSchema": {
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "name": "search_notes"
+            },
+            "fields": {
+              "annotations": "8803fb4b4971327e527bfc007f694c25d5553baffc4acd00784c86ae97dfd056",
+              "description": "923c30f0d52b2d1a78523b051df66831ac42ffc49c6b0fadf5f61ce7e5ce884e",
+              "inputSchema": "094ec29d007cce150c65abf0756d79ad5b62a1acfdb6e0841f69f1377ef41761",
+              "name": "a253419d95c60cc5bf6df91d2399cd96b2e000923ec4fb17d6cbfab42b8c3c07"
+            },
+            "sha256": "b89ac2ab390a51f5a249c1043dc590027b27d72c19f2dc4bf3dce45fe5659bcc"
+          }
+        }
+      }
+    ],
+    "tools.json": [
+      {
+        "server": null,
+        "tools": {
+          "get_weather": {
+            "definition": {
+              "description": "Get the current weather for a city.",
+              "inputSchema": {
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ],
+                "type": "object"
+              },
+              "name": "get_weather"
+            },
+            "fields": {
+              "description": "144ffddad14c49751c7579213dd864cb2870b432915b95bf2056e1cfe2e52a4d",
+              "inputSchema": "be45ab5b6d9f7d0b36dea2e7e355170888fb49d00124420f9e6f76c5d5620fc4",
+              "name": "ac057b567ef7277caf78795de21e84d03ef019cb2c5e49204e0ef3e4b88be79f"
+            },
+            "sha256": "0e1f9f5d833ab50f809d0926079ee899088cbbc3a3b14ac89f3d5c9040dddb8e"
+          },
+          "list_cities": {
+            "definition": {
+              "description": "List supported cities.",
+              "inputSchema": {
+                "properties": {},
+                "type": "object"
+              },
+              "name": "list_cities"
+            },
+            "fields": {
+              "description": "4ed9179f9a76fa1b88aecfeeb195276035decfc2d354b75d612d2e2240b25e6a",
+              "inputSchema": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+              "name": "456bb6d12d62a823b2dfbe085ab669fa0e183cf0d56660cfd7fa8fc66865b84c"
+            },
+            "sha256": "ba265bc4b78970d289a769eb69b7754c1673c44a15f2afbc5c50bb9b94095f3b"
+          }
+        }
+      }
+    ]
+  },
+  "format": "remmap-mcp-tools-lock",
+  "inputs": [
+    {
+      "path": ".",
+      "type": "directory"
+    }
+  ],
+  "lockfileVersion": 1
+}

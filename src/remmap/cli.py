@@ -558,7 +558,9 @@ def build_parser() -> argparse.ArgumentParser:
     # remmap mcp (stdio server by default; audits MCP configs when given a target)
     p_mcp = sub.add_parser(
         "mcp",
-        help="Start built-in RemMap MCP stdio server (no args), or audit MCP configs when given a target path.",
+        help="Start built-in RemMap MCP stdio server (no args), audit MCP configs, or pin tool definitions with 'remmap mcp lock'.",
+        description="Start the built-in RemMap MCP stdio server (no args), or audit MCP configs when given a target path.",
+        epilog="Pin approved MCP tool definitions: remmap mcp lock [PATH ...] . Verify a committed lockfile: remmap mcp lock --check . See: remmap mcp lock --help",
     )
     p_mcp.add_argument(
         "target",
@@ -975,6 +977,11 @@ def _handle_watch(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    raw_args = list(sys.argv[1:] if argv is None else argv)
+    if raw_args[:2] == ["mcp", "lock"]:
+        from remmap.scanners.mcp_lock import run_lock_command
+
+        return run_lock_command(raw_args[2:])
     parser = build_parser()
     args = parser.parse_args(argv)
 
