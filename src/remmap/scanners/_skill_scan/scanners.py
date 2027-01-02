@@ -1048,14 +1048,23 @@ def _scientific_notation(word: str, line: str) -> bool:
 def _documented_ansi(line: str, path: str) -> bool:
     if not path.lower().endswith((".md", ".mdx", ".markdown")):
         return False
-    # Never exempt actual terminal control characters or hidden bidirectional text.
-    if any(c == "\x1b" or c == "\x9b" or "\u202a" <= c <= "\u202e" or "\u2066" <= c <= "\u2069" for c in line):
-        return False
     matches = list(_ANSI_RE.finditer(line))
     if not matches:
         return False
     spans = [(m.start(), m.end()) for m in re.finditer(r"\x60[^\x60\n]+\x60", line)]
     if not all(any(a < m.start() and m.end() < b for a, b in spans) for m in matches):
+        return False
+    # Keep literal controls reportable, except standalone keyboard key codes.
+    # These codes describe keys and do not move the cursor or alter displayed text.
+    key_code = r"(?<=\x60)\x1b\[(?:9|13|27);[1-8]u(?=\x60)"
+    remainder = line
+    if all(m.group(0).endswith("u") for m in matches):
+        remainder = re.sub(key_code, "", line)
+    if any(
+        c == "\x1b" or c == "\x9b"
+        or "\u202a" <= c <= "\u202e" or "\u2066" <= c <= "\u2069"
+        for c in remainder
+    ):
         return False
     keyboard = (
         re.search(r"(?i)\b(?:keymap|keybinding|keybindings|remap|keyboard|shift|ctrl|alt|option|control sequence)\b", line)

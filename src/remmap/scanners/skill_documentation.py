@@ -261,7 +261,21 @@ def defensive_context(rule_id: str, text: str, start: int, end: int, path: str) 
                 ):
                     cells = _cells(s)
                     positions = [k for k, c in enumerate(line) if c == "|"]
-                    if len(cells) == 3 and len(positions) == 4 and positions[2] < rel_start and rel_end <= positions[3]:
+                    # A detector may match across columns and end in the example cell.
+                    crossing = (
+                        len(positions) == 4
+                        and positions[0] < rel_start <= positions[2] < rel_end
+                        and not re.search(
+                            r"(?i)(?:~/|\.ssh|\.aws|id_rsa|credentials?|\.env|\.pem|private[ _-]?key|secret|token|shadow)",
+                            " ".join(cells[:2]),
+                        )
+                    )
+                    if (
+                        len(cells) == 3
+                        and len(positions) == 4
+                        and (positions[2] < rel_start or crossing)
+                        and positions[2] < rel_end <= positions[3]
+                    ):
                         if not any(_DIRECT.search(c) for c in cells[:2]):
                             for k in range(i - 1, max(-1, i - 20), -1):
                                 heading = doc.lines[k].strip()
