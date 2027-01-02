@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass, replace as dataclasses_replace
 from typing import Any
 
+from remmap._python_parse import parse_source as _parse_python_source
+
 from .rules import Finding, SarifFix, make_finding
 
 _CREDENTIAL_PATH_RE = re.compile(
@@ -891,13 +893,13 @@ class _PythonAstScanner:
 
     def run(self) -> tuple[list[Finding], list[CapabilityHit]]:
         try:
-            tree = ast.parse(self.source, filename=self.path)
+            tree = _parse_python_source(self.source, filename=self.path)
         except (SyntaxError, ValueError) as exc:
             normalized, recognized = _normalize_python_template(self.source, self.path)
             tree = None
             if recognized:
                 try:
-                    tree = ast.parse(normalized, filename=self.path)
+                    tree = _parse_python_source(normalized, filename=self.path)
                 except (SyntaxError, ValueError):
                     tree = None
             if tree is None:

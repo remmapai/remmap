@@ -15,6 +15,8 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
+from remmap._python_parse import literal_source as _literal_python_source
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.models import ScanResult
 from remmap.rules import make_finding
 from remmap.scanners._api_audit.yaml_parser import YAMLParseError, parse_yaml_with_lines
@@ -1248,14 +1250,14 @@ _UNKNOWN = object()
 
 def _literal(node: ast.AST) -> Any:
     try:
-        return ast.literal_eval(node)
+        return _literal_python_source(node)
     except (ValueError, TypeError, SyntaxError, RecursionError, MemoryError):
         return _UNKNOWN
 
 
 def _python(c: _Collector, text: str) -> None:
     try:
-        tree = ast.parse(text)
+        tree = _parse_python_source(text)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return
 

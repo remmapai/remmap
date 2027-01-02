@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from ._compat import OPT_PILLARS, make_opt_finding as Finding
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.rules import RULES
 from remmap.tokens import estimate_tokens
 
@@ -132,7 +133,7 @@ def _is_tool_function(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 def _check_python_ast(rel_path: str, text: str) -> list:
     """Run AST-backed cost/cache checks on Python source."""
     try:
-        tree = ast.parse(text)
+        tree = _parse_python_source(text)
     except SyntaxError:
         return []
 

@@ -7,6 +7,7 @@ import json
 import re
 from pathlib import Path
 
+from remmap._python_parse import literal_source as _literal_python_source
 from remmap.models import Finding
 from remmap.rules import make_finding
 from remmap.scanners.common import iter_files, rel_target, safe_read_text
@@ -222,7 +223,7 @@ def _python_tool_list(value: ast.AST | None, scope: _Scope) -> list:
     tools = []
     for item in value.elts:
         try:
-            tools.append(ast.literal_eval(scope.resolve(item)))
+            tools.append(_literal_python_source(scope.resolve(item)))
         except (ValueError, TypeError, SyntaxError, RecursionError):
             continue
     return tools
@@ -243,7 +244,7 @@ def _js_literal(value: str):
         pos = m.end()
         if m.group(1) is not None:
             s = m.group(1)
-            tokens.append(("string", json.loads(s) if s[0] == '"' else ast.literal_eval(s)))
+            tokens.append(("string", json.loads(s) if s[0] == '"' else _literal_python_source(s)))
         elif m.group(2) is not None:
             tokens.append(("number", m.group(2)))
         elif m.group(3) is not None:

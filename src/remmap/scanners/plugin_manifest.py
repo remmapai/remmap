@@ -246,6 +246,37 @@ def _unpinned_package(command: str) -> str | None:
     return None
 
 
+def _without_script_comments(path: Path, text: str) -> str:
+    """Exclude standalone JavaScript/TypeScript comments from hook risk checks."""
+    if path.suffix.lower() not in {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"}:
+        return text
+    lines = []
+    in_block = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if in_block:
+            if "*/" in stripped:
+                _, after = stripped.split("*/", 1)
+                in_block = False
+                lines.append(after)
+            else:
+                lines.append("")
+            continue
+        if stripped.startswith("//"):
+            lines.append("")
+            continue
+        if stripped.startswith("/*"):
+            rest = stripped[2:]
+            if "*/" in rest:
+                lines.append(rest.split("*/", 1)[1])
+            else:
+                in_block = True
+                lines.append("")
+            continue
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def _hook_risks(command: str, script_text: str, event: str) -> list[tuple[str, str]]:
     risks: list[tuple[str, str]] = []
     combined = command + "\n" + script_text
@@ -329,7 +360,7 @@ def scan_plugin_bundle(manifest: Path, root: Path) -> list:
     bundle_hook_text = ""
     for event, command, hd in hook_commands:
         scripts = _script_texts(bundle, command)
-        script_text = "\n".join(t for _, t in scripts)
+        script_text = "\n".join(_without_script_comments(path, t) for path, t in scripts)
         bundle_hook_text += "\n" + command + "\n" + script_text
         for token in _SCRIPT_REF.findall(_normalize_plugin_refs(command)):
             _, escapes = _resolve_inside(bundle, token)

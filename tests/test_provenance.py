@@ -308,11 +308,12 @@ def test_opt_in_and_combined_deduplication(tmp_path):
     assert not any(f.rule_id.startswith("PRO") for f in default.findings)
 
     standalone = scan_auto(tmp_path, allowed_scanners={"provenance"})
-    assert rules(standalone) == ["PRO001", "PRO002"]
+    assert rules(standalone) == ["PRO001"]
+    assert "PRO002" in standalone.findings[0].metadata["aliases"]
     combined = scan_auto(tmp_path, allowed_scanners={"provenance", "mcp"})
     relevant = [f for f in combined.findings if f.rule_id in {"PRO001", "PRO002", "MCP007"}]
-    assert sorted(f.rule_id for f in relevant) == ["MCP007", "PRO002"]
-    assert "PRO001" in next(f for f in relevant if f.rule_id == "MCP007").metadata["aliases"]
+    assert sorted(f.rule_id for f in relevant) == ["MCP007"]
+    assert {"PRO001", "PRO002"} <= set(relevant[0].metadata["aliases"])
 
 
 def test_cli_and_rule_metadata(tmp_path, capsys):

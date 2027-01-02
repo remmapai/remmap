@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ._compat import OPT_PILLARS, make_opt_finding as Finding
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.rules import RULES
 from remmap.tokens import estimate_tokens
 
@@ -119,7 +120,7 @@ def _is_while_true(node: ast.While) -> bool:
 def _check_python_health(rel_path: str, text: str) -> list:
     """Run AST-backed runtime health checks on Python agent/tool source."""
     try:
-        tree = ast.parse(text)
+        tree = _parse_python_source(text)
     except SyntaxError:
         return []
 

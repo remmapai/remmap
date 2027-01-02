@@ -6,6 +6,7 @@ import ast
 import json
 import re
 
+from remmap._python_parse import literal_source as _literal_python_source
 from remmap.models import Finding
 from remmap.rules import make_finding
 from remmap.scanners.scan_cache import parse_python
@@ -259,7 +260,7 @@ def _js_array(value: str):
             out.append(item[1:-1])
         else:
             try:
-                parsed = json.loads(item) if item[0] == '"' else ast.literal_eval(item)
+                parsed = json.loads(item) if item[0] == '"' else _literal_python_source(item)
             except (ValueError, SyntaxError):
                 return None
             out.append(parsed)

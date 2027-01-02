@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.models import Finding, ScanResult
 from remmap.rules import make_finding
 from remmap.scanners.common import (
@@ -1039,7 +1040,7 @@ def _python(a: _Audit, text: str) -> None:
     if not any(k in normalized for k in ("memory", "memories", "memstore", "vectorstore", "ragstore")):
         return
     try:
-        tree = ast.parse(text)
+        tree = _parse_python_source(text)
     except (SyntaxError, ValueError):
         return
 

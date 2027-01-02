@@ -6,6 +6,7 @@ import ast
 import re
 from pathlib import Path
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.models import Finding, Severity
 from remmap.rules import make_finding
 from remmap.scanners.common import iter_files, rel_target, safe_read_text
@@ -168,7 +169,7 @@ def _chain(n: ast.AST) -> str:
 
 def _py_elicitation(text: str) -> list[tuple[int, str]]:
     try:
-        tree = ast.parse(text)
+        tree = _parse_python_source(text)
     except (SyntaxError, ValueError):
         return []
     values: dict[str, list[ast.AST]] = {}

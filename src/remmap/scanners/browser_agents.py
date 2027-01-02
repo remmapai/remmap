@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.models import Finding, ScanResult
 from remmap.rules import make_finding
 from remmap.scanners._mcp_auth_audit.parsers import (
@@ -941,7 +942,7 @@ def _python(audit: _Audit, text: str, *, direct: bool) -> None:
     if not _HINT.search(text):
         return
     try:
-        tree = ast.parse(text)
+        tree = _parse_python_source(text)
     except (SyntaxError, ValueError, RecursionError):
         if direct:
             raise ValueError("invalid Python syntax")

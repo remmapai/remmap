@@ -17,7 +17,6 @@ except ModuleNotFoundError:  # Python 3.10 fallback (bundled tomli)
 
 def _parse_simple_toml(text: str) -> dict[str, Any]:
     """Minimal zero-dependency TOML subset parser for Python 3.10 (.remmap.toml)."""
-    import ast
     root: dict[str, Any] = {}
     current: dict[str, Any] = root
     for raw in text.splitlines():
@@ -45,7 +44,7 @@ def _parse_simple_toml(text: str) -> dict[str, Any]:
                 current[key] = False
             else:
                 try:
-                    current[key] = ast.literal_eval(val_s)
+                    current[key] = _literal_python_source(val_s)
                 except (SyntaxError, ValueError):
                     current[key] = val_s.strip('"').strip("'")
     return root
@@ -54,6 +53,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from remmap import __version__
+from remmap._python_parse import literal_source as _literal_python_source
 from remmap.models import Finding, ScanResult, Severity
 
 BASELINE_SCHEMA = "remmap-baseline-v1"

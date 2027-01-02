@@ -10,6 +10,7 @@ import struct
 import zipfile
 from pathlib import Path
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.models import Finding, ScanResult, Severity
 from remmap.rules import make_finding
 from remmap.scanners.common import deduplicate_findings, iter_files, line_snippet, rel_target, safe_read_text
@@ -88,7 +89,7 @@ def _audit_python_ml_code(text: str, rel: str) -> list[Finding]:
     if not any(m in text for m in _ML_CODE_MARKERS):
         return []
     try:
-        tree = ast.parse(text)
+        tree = _parse_python_source(text)
     except SyntaxError:
         return []
 

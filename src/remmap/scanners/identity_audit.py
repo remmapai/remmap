@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.models import Finding, ScanResult
 from remmap.rules import make_finding
 from remmap.scanners._mcp_auth_audit.parsers import _strip_jsonc, parse_yaml_subset
@@ -311,7 +312,7 @@ class Audit:
             return None
         try:
             text = _read(path)
-            tree = ast.parse(text)
+            tree = _parse_python_source(text)
         except (OSError, ValueError, SyntaxError, RecursionError, UnicodeError):
             return None
         mod = Module(path, text, tree)

@@ -153,7 +153,199 @@ def parse_toml(text: str) -> dict[str, Any]:
     return root
 
 
+
+_BLOCK_HEADER = re.compile(r"([|>])(?:([1-9])([+-])?|([+-])([1-9])?|([+-]))?(?:\s+#.*)?")
+_MAPPING_LINE = re.compile(
+    r"""^(?P<prefix> *(?:- +)*)(?P<key>"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#'"\-\[\{][^:\n]*?|-(?:[^\s:][^:\n]*)?):(?:[ ]+(?P<value>.*))?$"""
+)
+
+
+def _fold_yaml(lines: list[str], folded: bool) -> str:
+    if not folded:
+        return "\n".join(lines)
+    out = ""
+    previous: str | None = None
+    blanks = 0
+    started = False
+    for line in lines:
+        if not line:
+            blanks += 1
+            continue
+        if started:
+            special = line.startswith((" ", "\t")) or bool(
+                previous and previous.startswith((" ", "\t"))
+            )
+            if special:
+                out += "\n" * (blanks + 1)
+            elif blanks:
+                out += "\n" * blanks
+            else:
+                out += " "
+        else:
+            out += "\n" * blanks
+        out += line
+        previous = line
+        blanks = 0
+        started = True
+    return out
+
+
+def _yaml_indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _quoted_closed(value: str) -> bool:
+    quote = value[0]
+    i = 1
+    while i < len(value):
+        ch = value[i]
+        if quote == '"' and ch == "\\":
+            i += 2
+            continue
+        if ch == quote:
+            if quote == "'" and i + 1 < len(value) and value[i + 1] == "'":
+                i += 2
+                continue
+            return True
+        i += 1
+    return False
+
+
+def _expand_multiline_yaml(text: str) -> tuple[str, dict[str, str]]:
+    """Replace multiline YAML scalars with tokens, preserving surrounding structure."""
+    raw = text.splitlines()
+    marker = "RemmapMultilineScalar"
+    while marker in text:
+        marker += "X"
+    values: dict[str, str] = {}
+    out: list[str] = []
+    i = 0
+    while i < len(raw):
+        line = raw[i]
+        stripped = line.strip()
+        match = None
+        if stripped and not stripped.startswith(("#", "---")) and "\t" not in line[:len(line)-len(line.lstrip(" \t"))]:
+            match = _MAPPING_LINE.match(line)
+        if match is None:
+            out.append(line)
+            i += 1
+            continue
+        prefix = match.group("prefix")
+        value = (match.group("value") or "").rstrip()
+        head = prefix + match.group("key") + ": "
+        base = len(prefix)
+        value_clean = _strip_comment(value).rstrip()
+        block = _BLOCK_HEADER.fullmatch(value_clean) if value_clean.startswith(("|", ">")) else None
+        j = i + 1
+        parsed: str | None = None
+        end = i + 1
+        if block:
+            while j < len(raw):
+                nxt = raw[j]
+                if nxt.strip() and _yaml_indent(nxt) <= base:
+                    break
+                j += 1
+            segment = raw[i + 1:j]
+            nonempty = [n for n in segment if n.strip()]
+            explicit = block.group(2) or block.group(5)
+            content_indent = base + int(explicit) if explicit else (_yaml_indent(nonempty[0]) if nonempty else base + 1)
+            content = [n[content_indent:] if n.strip() else "" for n in segment]
+            trailing = 0
+            while content and not content[-1]:
+                content.pop()
+                trailing += 1
+            mode = block.group(3) or block.group(4) or block.group(6) or ""
+            if content:
+                parsed = _fold_yaml(content, block.group(1) == ">")
+                if mode != "-":
+                    parsed += "\n"
+                if mode == "+":
+                    parsed += "\n" * trailing
+            else:
+                parsed = "\n" * trailing if mode == "+" else ""
+            end = j
+        elif value_clean and value_clean[0] not in "&*![{%@|>#,]}":
+            quoted = value_clean[0] in ("'", '"')
+            if not quoted or not _quoted_closed(value):
+                parts = [value if quoted else value_clean]
+                blanks = 0
+                closed = False
+                while j < len(raw):
+                    nxt = raw[j]
+                    ns = nxt.strip()
+                    if not ns:
+                        blanks += 1
+                        j += 1
+                        continue
+                    if _yaml_indent(nxt) <= base:
+                        break
+                    if not quoted:
+                        if ns.startswith("#"):
+                            break
+                        if re.match(r"""(?:[^\s#'"\[\{][^:\n]*|'[^']*'|"[^"]*"):(?:\s|$)""", ns) or ns.startswith("- "):
+                            break
+                    if blanks:
+                        parts.extend([""] * blanks)
+                        blanks = 0
+                    parts.append(ns if quoted else _strip_comment(ns).rstrip())
+                    j += 1
+                    end = j
+                    if quoted and _quoted_closed(" ".join(parts)):
+                        closed = True
+                        break
+                if end > i + 1 and (not quoted or closed):
+                    joined = _fold_yaml(parts, True)
+                    if quoted:
+                        decoded = _parse_scalar(_strip_comment(joined).rstrip())
+                        parsed = str(decoded)
+                    else:
+                        parsed = joined
+        if parsed is None:
+            out.append(line)
+            i += 1
+            continue
+        token = f"{marker}{len(values)}End"
+        values[token] = parsed
+        out.append(head + token)
+        i = end
+    return "\n".join(out), values
+
+
+def _restore_multiline_yaml(data: Any, values: dict[str, str]) -> Any:
+    todo = [data]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, dict):
+            iterator = list(node.items())
+        elif isinstance(node, list):
+            iterator = list(enumerate(node))
+        else:
+            continue
+        for key, value in iterator:
+            if isinstance(value, str) and value in values:
+                node[key] = values[value]
+            elif isinstance(value, (dict, list)):
+                todo.append(value)
+    return data
+
+
 def parse_yaml_subset(text: str) -> dict[str, Any]:
+    """Parse YAML, retrying with multiline scalar support when needed."""
+    try:
+        return _parse_yaml_subset(text)
+    except ParseError as original:
+        expanded, values = _expand_multiline_yaml(text)
+        if not values:
+            raise
+        try:
+            result = _parse_yaml_subset(expanded)
+        except ParseError:
+            raise original
+        _restore_multiline_yaml(result, values)
+        return result
+
+
+def _parse_yaml_subset(text: str) -> dict[str, Any]:
     """Parse a practical indentation-based YAML subset (mappings, lists, scalars)."""
     lines: list[tuple[int, int, str]] = []
     for lineno, raw in enumerate(text.splitlines(), 1):

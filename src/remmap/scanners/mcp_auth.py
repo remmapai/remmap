@@ -67,6 +67,14 @@ def _ingest_auth_report(report: dict[str, Any], result: ScanResult, root: Path |
                 ".json": "JSON", ".yaml": "YAML", ".yml": "YAML", ".toml": "TOML",
                 ".env": "ENV", ".jwt": "JWT", ".token": "JWT",
             }.get(suffix, "configuration")
+            # The auditor skips malformed JWKS entries and continues with valid keys.
+            if (
+                root is not None
+                and root.is_dir()
+                and message.startswith("JWKS keys[")
+                and message.endswith(" must be a JSON object")
+            ):
+                continue
             result.errors.append(f"{target}: MCP auth {parser} parser: {message}")
             continue
         if rid not in RULES:

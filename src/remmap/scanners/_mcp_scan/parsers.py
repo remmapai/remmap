@@ -13,6 +13,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from remmap._python_parse import literal_source as _literal_python_source
+from remmap._python_parse import parse_source as _parse_python_source
+
 
 @dataclass
 class ExtractedTool:
@@ -440,7 +443,7 @@ def _literal(node: ast.expr | None) -> Any:
     if node is None:
         return None
     try:
-        return ast.literal_eval(node)
+        return _literal_python_source(node)
     except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
         return None
 
@@ -511,7 +514,7 @@ def parse_python_source(file_path: str, raw_text: str) -> ParsedArtifact:
     artifact.is_mcp_source = any(marker in lower for marker in mcp_markers)
 
     try:
-        tree = ast.parse(raw_text, filename=file_path)
+        tree = _parse_python_source(raw_text, filename=file_path)
     except SyntaxError:
         return artifact
 

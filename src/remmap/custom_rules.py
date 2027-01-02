@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from remmap._python_parse import literal_source as _literal_python_source
 from remmap.models import Finding, RuleMetadata, ScanResult, Severity
 from remmap.scanners.common import iter_files
 
@@ -37,7 +38,6 @@ class CustomRule:
 
 def _parse_rules_toml_fallback(text: str) -> dict[str, Any]:
     """Minimal zero-dependency parser for [[rules]] TOML arrays on Python 3.10."""
-    import ast
 
     rules: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
@@ -57,7 +57,7 @@ def _parse_rules_toml_fallback(text: str) -> dict[str, Any]:
             key = k.strip().strip('"').strip("'")
             val_s = v.strip()
             try:
-                current[key] = ast.literal_eval(val_s)
+                current[key] = _literal_python_source(val_s)
             except (SyntaxError, ValueError):
                 current[key] = val_s.strip('"').strip("'")
     return {"rules": rules}

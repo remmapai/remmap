@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from pathlib import Path
 
 
@@ -61,6 +62,9 @@ def _is_test_source(path: Path, root: Path) -> bool:
     if dirs & {"tests", "test", "__tests__", "fixtures", "testdata"}:
         return True
     return name.startswith("test_") or ".test." in name or ".spec." in name or name.endswith("_test.py")
+
+
+defer_overlap_consolidation: ContextVar[bool] = ContextVar("defer_overlap_consolidation", default=False)
 
 
 @scan_session
@@ -437,4 +441,7 @@ def scan_auto(target: str | Path, *, allowed_scanners: set[str] | None = None) -
     if allowed_scanners is not None and "provenance" in allowed_scanners:
         from remmap.scanners.provenance import deduplicate_provenance
         combined.findings = deduplicate_provenance(combined.findings)
+    if not defer_overlap_consolidation.get():
+        from remmap.scanners.overlap import consolidate_overlapping_findings
+        combined.findings = consolidate_overlapping_findings(combined.findings)
     return combined

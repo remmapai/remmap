@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import ast
 import io
 from pathlib import Path
 import struct
 from typing import Any
 import zipfile
+
+from remmap._python_parse import literal_source as _literal_python_source
 
 from .model import Finding, ModelBOM, ScanLimits
 from .pickle_scanner import (
@@ -140,7 +141,7 @@ def scan_npy_bytes(
     header_raw = data[header_start:payload_offset].decode(encoding, errors="replace").strip()
 
     try:
-        header_dict = ast.literal_eval(header_raw)
+        header_dict = _literal_python_source(header_raw)
         if not isinstance(header_dict, dict):
             raise ValueError("Header literal is not a dict")
     except Exception as exc:

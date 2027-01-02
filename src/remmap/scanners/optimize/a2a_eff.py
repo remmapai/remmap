@@ -7,6 +7,7 @@ import json
 import re
 from pathlib import Path
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.models import Finding
 from remmap.rules import make_finding
 from remmap.scanners.common import is_fixture_path, line_number_for_offset, line_snippet
@@ -57,7 +58,7 @@ def _mask_js(text: str) -> str:
 def _delegation_line(text: str, suffix: str) -> int | None:
     if suffix == ".py":
         try:
-            tree = ast.parse(text)
+            tree = _parse_python_source(text)
         except (SyntaxError, ValueError):
             return None
         parents: dict[ast.AST, ast.AST] = {}

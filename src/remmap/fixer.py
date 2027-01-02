@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.scanners.common import iter_files
 from remmap.scanners.optimize.prompt_eff import is_prompt_instruction_file
 from remmap.tokens import estimate_tokens
@@ -1162,7 +1163,6 @@ def _redact_preview_text(text: str) -> str:
 
 def _ast_insert_kwarg_in_calls(text: str, insertions: list[tuple[int, str]]) -> str | None:
     """Insert keyword arguments right before the closing ')' of AST call nodes and verify syntax."""
-    import ast as _ast
 
     if not insertions:
         return None
@@ -1178,7 +1178,7 @@ def _ast_insert_kwarg_in_calls(text: str, insertions: list[tuple[int, str]]) -> 
             ins = f", {kw_str}"
         cur = cur[:close_idx] + ins + cur[close_idx:]
     try:
-        _ast.parse(cur)
+        _parse_python_source(cur)
     except SyntaxError:
         return None
     return cur
@@ -1224,7 +1224,7 @@ def _fix_opt_python_caps(
     if (not do_opt009 and not do_opt010) or path.suffix.lower() != ".py":
         return text, []
     try:
-        tree = _ast.parse(text)
+        tree = _parse_python_source(text)
     except SyntaxError:
         return text, []
 

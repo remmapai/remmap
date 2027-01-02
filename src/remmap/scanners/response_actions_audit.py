@@ -1011,7 +1011,19 @@ def scan_response_actions(target: str | Path) -> ScanResult:
             data = _parse(path, text)
             audit.run(data, known or direct)
         except (ValueError, TypeError, RecursionError):
-            if known or direct:
+            # Files discovered only because they reside in a generic agents/
+            # directory may be application data. Canonical agent and MCP files,
+            # and files explicitly selected by the user, still report errors.
+            generic = (
+                not direct
+                and not _AGENT_FILE.fullmatch(path.stem)
+                and path.name.lower() not in {
+                    ".mcp.json", "mcp.json", "mcp_config.json",
+                    "claude_desktop_config.json", "opencode.json",
+                    "opencode.jsonc", ".opencode.json",
+                }
+            )
+            if (known or direct) and not generic:
                 result.errors.append(
                     f"{audit.target}: invalid or excessively nested agent configuration"
                 )

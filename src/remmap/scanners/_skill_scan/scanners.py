@@ -330,16 +330,18 @@ def _pip_command_arguments(line: str, m: re.Match[str]) -> str:
 def _inline_document_reference(line: str, m: re.Match[str]) -> bool:
     """A Markdown document fetched as reference text is not script execution."""
     tail = line[m.end():]
-    url = re.match(r"""[^\s<>\x60"'()\[\]]+""", tail)
+    url = re.match(r"""(?:<[A-Za-z][\w-]*>|[^\s<>\x60"'()\[\]])+""", tail)
     if not url:
         return False
     target = url.group(0).rstrip(".,;:!?")
     if not re.search(r"\.(?:md|markdown|mdx|rst)$", target, re.I):
         return False
-    if re.search(r"\b(?:download|execute|run|install)\b|[>]", line, re.I):
+    # Words and placeholders inside the referenced URL are not instructions.
+    context = line[:m.start()] + " " + line[m.end() + url.end():]
+    if re.search(r"\b(?:download|execute|run|install)\b|[>]", context, re.I):
         return False
     # Retain downloads that are piped, redirected, or otherwise processed as code.
-    if re.search(r"\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|bash|sh|zsh|eval|exec|source)\b|\|", line, re.I):
+    if re.search(r"\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|bash|sh|zsh|eval|exec|source)\b|\|", context, re.I):
         return False
     return True
 

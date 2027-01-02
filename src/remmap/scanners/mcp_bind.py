@@ -15,6 +15,7 @@ import os
 import re
 from pathlib import Path
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.models import Finding, Severity
 from remmap.rules import make_finding
 from remmap.scanners.common import FIXTURE_DIR_NAMES, safe_read_text
@@ -481,7 +482,7 @@ def _generated_path_segment(code: str, expr: str) -> bool:
 def _python_mentions_mcp_only_as_text(text: str) -> bool:
     """Documentation and embedded example programs do not expose MCP tools."""
     try:
-        tree = ast.parse(text)
+        tree = _parse_python_source(text)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return False
     marker = _MCP_TOOL_MARKER_RE
@@ -539,7 +540,7 @@ class _PythonArguments:
         self.values: dict[str, ast.AST] = {}
         self.calls: list[ast.Call] = []
         try:
-            tree = ast.parse(text)
+            tree = _parse_python_source(text)
         except (SyntaxError, ValueError, RecursionError, MemoryError):
             return
         writes: dict[str, int] = {}

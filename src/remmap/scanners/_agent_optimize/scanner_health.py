@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from remmap._python_parse import parse_source as _parse_python_source
+
 from .models import Finding
 from .rules import RULES
 from .tokens import estimate_tokens
@@ -119,7 +121,7 @@ def _is_while_true(node: ast.While) -> bool:
 def _check_python_health(rel_path: str, text: str) -> list[Finding]:
     """Run AST-backed runtime health checks on Python agent/tool source."""
     try:
-        tree = ast.parse(text)
+        tree = _parse_python_source(text)
     except SyntaxError:
         return []
 

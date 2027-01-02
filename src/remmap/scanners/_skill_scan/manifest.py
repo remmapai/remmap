@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -957,6 +958,162 @@ def _cross_skill_suggestions(skill_dir: Path, rel: str, bases: list[Path]) -> li
     return suggestions
 
 
+def _has_evaluation_entries(raw: str | None) -> bool:
+    if raw is None:
+        return False
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):
+        return False
+    entries = data.get("evals") if isinstance(data, dict) else data
+    return isinstance(entries, list) and any(isinstance(e, dict) for e in entries)
+
+
+def _authored_target_reference(lines: list[str], line_no: int, rel: str) -> bool:
+    """Files the skill tells the agent to author in the consuming project."""
+    if not (0 < line_no <= len(lines)) or _explicit_skill_link(lines[line_no - 1], rel):
+        return False
+    q = re.escape(rel)
+    bt = re.escape(_INLINE_BUNDLE_QUOTE)
+    quoted = bt + q + bt
+    entries = bt + r"[^" + bt + r"\n]+" + bt
+    listing = entries + r"(?:\s*(?:,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+)" + entries + r")*"
+
+    def contains(value: str) -> bool:
+        return bool(re.search(quoted, value))
+
+    authored = re.compile(
+        r"\b(?:write|create|generate|scaffold)\s+or\s+(?:update|edit|modify)\s+(?P<list>" + listing + r")",
+        re.IGNORECASE,
+    )
+    conversion = re.compile(
+        r"\b(?:convert(?:s|ing)?|turn(?:s|ing)?|transform(?:s|ing)?)\b[^\n]{0,120}?\b(?:to|into)\s+(?P<list>" + listing + r")",
+        re.IGNORECASE,
+    )
+    line = lines[line_no - 1]
+    for m in authored.finditer(line):
+        if contains(m.group("list")):
+            return True
+    for m in conversion.finditer(line):
+        if contains(m.group("list")):
+            for other in lines:
+                for a in authored.finditer(other):
+                    if contains(a.group("list")):
+                        return True
+
+    # A workflow describes files in the consuming task that it does not require,
+    # because a later staging step creates the entry point.
+    start = line_no - 1
+    end = line_no
+    while start > 0 and lines[start - 1].strip() and line_no - start < 12:
+        start -= 1
+    while end < len(lines) and lines[end].strip() and end - line_no < 12:
+        end += 1
+    paragraph = "\n".join(lines[start:end])
+    sentences = re.split(r"(?<=[.!?])\s+", paragraph)
+    for sentence in sentences:
+        if not contains(sentence):
+            continue
+        m = re.search(
+            r"\b(?:does not|doesn't|do not)\s+require\s+(?P<first>" + listing + r")"
+            r"\s+(?:while|when|if)\s+(?:the\s+|a\s+)?(?:user(?:'s)?\s+)?"
+            r"(?:task|project|workspace|target)\s+(?:has|contains|provides|includes)\s+(?:an?\s+)?"
+            r"(?P<second>" + listing + r")"
+            r"[^.]{0,80}\b(?:because|since)\s+(?:it\s+)?[\w -]{0,40}"
+            r"\b(?:writes|creates|generates)\b",
+            sentence, re.IGNORECASE,
+        )
+        if m and (contains(m.group("first")) or contains(m.group("second"))):
+            return True
+    return False
+
+
+def _evaluation_registered_scripts(skill_dir: Path, scripts: list[Path]) -> set[Path]:
+    """Scripts explicitly registered as evaluation inputs or evaluation graders."""
+    directory = skill_dir / "evals"
+    if directory.is_symlink() or not directory.is_dir():
+        return set()
+
+    def read(path: Path) -> str | None:
+        try:
+            if path.is_file() and not path.is_symlink() and path.stat().st_size <= 2_000_000:
+                return path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            pass
+        return None
+
+    files: list[str] = []
+    expected: list[str] = []
+    raw = read(directory / "evals.json")
+    if raw is not None:
+        try:
+            data = json.loads(raw)
+        except (ValueError, RecursionError):
+            data = None
+        entries = data.get("evals") if isinstance(data, dict) else data
+        if isinstance(entries, list):
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                listed = entry.get("files")
+                if isinstance(listed, list):
+                    files.extend(v for v in listed if isinstance(v, str))
+                script = entry.get("expected_script")
+                if isinstance(script, str):
+                    expected.append(script)
+
+    def normalize(value: str) -> str | None:
+        value = value.replace("\\", "/")
+        while value.startswith("./"):
+            value = value[2:]
+        value = value.rstrip("/")
+        parts = value.split("/")
+        if not value or value == "." or value.startswith("/") or ".." in parts:
+            return None
+        return value
+
+    registered: set[Path] = set()
+    normalized_files = [v for x in files if (v := normalize(x))]
+    normalized_expected = [v for x in expected if (v := normalize(x))]
+    for script in scripts:
+        rel = script.relative_to(skill_dir).as_posix()
+        if script.is_symlink() or any(part.startswith(".") for part in script.relative_to(skill_dir).parts):
+            continue
+        for value in normalized_files:
+            candidates = [value] if value.startswith("evals/") else ["evals/" + value]
+            if any(rel == c or rel.startswith(c + "/") for c in candidates):
+                registered.add(script)
+        for value in normalized_expected:
+            if rel in {value, "scripts/" + value, "evals/" + value}:
+                registered.add(script)
+
+    # Evaluation harnesses can load a conventional grader when custom grading
+    # is explicitly enabled in the evaluation configuration.
+    for name in ("config.yml", "config.yaml"):
+        config = read(directory / name)
+        if config is None or not _has_evaluation_entries(raw):
+            continue
+        try:
+            from remmap.scanners._mcp_auth_audit.parsers import parse_yaml_subset
+            parsed = parse_yaml_subset(config)
+        except (ValueError, RecursionError):
+            continue
+        grading = parsed.get("grading")
+        if isinstance(grading, dict) and grading.get("mode") in ("custom_only", "default_plus_custom", "custom"):
+            custom = grading.get("script")
+            for script in scripts:
+                rel = script.relative_to(skill_dir).as_posix()
+                if script.is_symlink():
+                    continue
+                if isinstance(custom, str):
+                    value = normalize(custom)
+                    if value and rel in {value, "evals/" + value}:
+                        registered.add(script)
+                elif rel in {"evals/grader.py", "evals/grader.sh", "evals/grader.js"}:
+                    registered.add(script)
+    return registered
+
+
 def check_referenced_file_integrity(skill_dir: Path, skill_md_path: Path, skill_text: str) -> list[Finding]:
     """Verify SKILL.md local references exist (SKL036) and flag unreferenced/hidden scripts (SKL037)."""
     findings: list[Finding] = []
@@ -995,6 +1152,8 @@ def check_referenced_file_integrity(skill_dir: Path, skill_md_path: Path, skill_
         if not found and _reference_is_external_or_output(text_lines, line_no, rel, skill_dir, bases):
             found = True
         if not found and _reference_is_declared_nonbundled(text_lines, line_no, rel):
+            continue
+        if not found and _authored_target_reference(text_lines, line_no, rel):
             continue
         if not found and (
             _reference_is_illustrative(text_lines, line_no, rel)
@@ -1180,7 +1339,11 @@ def check_referenced_file_integrity(skill_dir: Path, skill_md_path: Path, skill_
 
     # Follow references only from scripts that SKILL.md itself names. Orphaned
     # scripts that mention each other do not become referenced.
-    reachable: set[Path] = {child for child in scripts if directly_referenced(child) or documented(child)}
+    evaluation_registered = _evaluation_registered_scripts(skill_dir, scripts)
+    reachable: set[Path] = {
+        child for child in scripts
+        if directly_referenced(child) or documented(child) or child in evaluation_registered
+    }
     queue = [] if project_root_skill else sorted(reachable)
     while queue:
         current = queue.pop()

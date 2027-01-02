@@ -6,6 +6,8 @@ import ast
 import re
 from pathlib import Path
 
+from remmap._python_parse import parse_source as _parse_python_source
+
 from .models import Finding
 from .rules import RULES
 from .tokens import estimate_tokens
@@ -309,7 +311,7 @@ def _is_tool_function(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 def _check_python_ast(rel_path: str, text: str) -> list[Finding]:
     """Run AST-backed cost/cache checks on Python source."""
     try:
-        tree = ast.parse(text)
+        tree = _parse_python_source(text)
     except SyntaxError:
         return []
 

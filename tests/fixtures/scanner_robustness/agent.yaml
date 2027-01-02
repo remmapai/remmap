@@ -1,0 +1,10 @@
+name: sample-agent
+kind: agent
+interface:
+  description: Describe a sample agent
+    across two lines
+agents:
+  - name: first
+    instructions: |
+      Keep this example text.
+  - name: second

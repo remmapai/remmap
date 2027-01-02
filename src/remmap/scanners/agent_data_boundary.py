@@ -6,6 +6,7 @@ import ast
 import re
 from pathlib import Path
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.models import Finding
 from remmap.rules import make_finding
 from remmap.scanners.common import iter_files, rel_target, safe_read_text
@@ -230,7 +231,7 @@ def _external_call(n: ast.AST) -> bool:
 
 def _python(text: str, mcp: bool, ai: bool, memory: bool) -> list[tuple[str, int]]:
     try:
-        tree = ast.parse(text)
+        tree = _parse_python_source(text)
     except (SyntaxError, ValueError, RecursionError):
         return []
     out: list[tuple[str, int]] = []

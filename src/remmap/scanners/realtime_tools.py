@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from remmap._python_parse import literal_source as _literal_python_source
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.rules import make_finding
 from remmap.scanners.common import iter_files, line_number_for_offset, rel_target, safe_read_text
 
@@ -48,7 +50,7 @@ def _tools(data: Any) -> list[dict]:
 
 def _literal(node: ast.AST) -> Any:
     try:
-        return ast.literal_eval(node)
+        return _literal_python_source(node)
     except (ValueError, TypeError, SyntaxError, RecursionError):
         return None
 
@@ -82,7 +84,7 @@ def append_realtime_tool_findings(result, target: str | Path) -> None:
                 from remmap.scanners._k8s_iac_audit.yaml_parser import parse_yaml_documents
                 docs = parse_yaml_documents(text)
             else:
-                tree = ast.parse(text)
+                tree = _parse_python_source(text)
                 gemini = "google.genai" in text
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Dict):

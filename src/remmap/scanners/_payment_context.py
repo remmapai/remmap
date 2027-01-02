@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.scanners.common import safe_read_text
 
 try:
@@ -84,7 +85,7 @@ class Context:
         if key not in self.cache:
             text = self.read(path)
             try:
-                self.cache[key] = ast.parse(text) if text else None
+                self.cache[key] = _parse_python_source(text) if text else None
             except (SyntaxError, ValueError, RecursionError):
                 self.cache[key] = None
         return self.cache[key]

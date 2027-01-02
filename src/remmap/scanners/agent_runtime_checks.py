@@ -7,6 +7,7 @@ import json
 import re
 from pathlib import Path
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.models import Finding
 from remmap.rules import make_finding
 from remmap.scanners.common import iter_files, rel_target, safe_read_text
@@ -128,7 +129,7 @@ def scan_local_executors(rel: str, text: str) -> list[Finding]:
     hits: dict[int, str] = {}
     try:
         if suffix == ".py":
-            tree = ast.parse(text)
+            tree = _parse_python_source(text)
             direct: dict[str, str] = {}
             modules: dict[str, str] = {}
             for n in ast.walk(tree):
@@ -372,7 +373,7 @@ def scan_ollama_origins(rel: str, text: str) -> list[Finding]:
             return []
     try:
         if suffix == ".py":
-            tree = ast.parse(text)
+            tree = _parse_python_source(text)
             for n in ast.walk(tree):
                 pairs: list[tuple[ast.AST, ast.AST]] = []
                 if isinstance(n, ast.Dict):
@@ -441,7 +442,7 @@ def scan_vllm_prefix_cache(rel: str, text: str) -> list[Finding]:
     hits: dict[int, str] = {}
     try:
         if suffix == ".py":
-            tree = ast.parse(text)
+            tree = _parse_python_source(text)
             imported: dict[str, str] = {}
             for n in ast.walk(tree):
                 if isinstance(n, ast.ImportFrom) and n.module and _in_package(n.module, ("vllm",)):

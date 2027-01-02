@@ -6,6 +6,7 @@ import ast
 import re
 from pathlib import Path
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.models import Finding
 from remmap.rules import make_finding
 from remmap.scanners.common import iter_files, rel_target, safe_read_text
@@ -31,7 +32,7 @@ def scan_langchain_deserialization(rel: str, text: str, suffix: str) -> list[Fin
     if suffix != ".py" or "allow_dangerous_deserialization" not in text or not _LANGCHAIN.search(text):
         return []
     try:
-        tree = ast.parse(text)
+        tree = _parse_python_source(text)
         hits = set()
         for _, nodes in _scopes(tree):
             scope = _Scope(nodes)
@@ -114,7 +115,7 @@ def scan_request_chat_templates(rel: str, text: str, suffix: str) -> list[Findin
     hits: set[int] = set()
     try:
         if suffix == ".py":
-            tree = ast.parse(text)
+            tree = _parse_python_source(text)
             for _, nodes in _scopes(tree):
                 scope = _Scope(nodes)
                 for n in nodes:

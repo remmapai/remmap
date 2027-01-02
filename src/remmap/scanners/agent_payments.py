@@ -12,6 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.models import Finding, ScanResult, Severity
 from remmap.rules import make_finding
 from remmap.scanners import _payment_context as pc
@@ -766,7 +767,7 @@ def _python(a: _Audit, text: str, relative: Path) -> bool:
     if not imports_x402 and not ai:
         return False
     try:
-        tree = ast.parse(text)
+        tree = _parse_python_source(text)
     except (SyntaxError, ValueError, RecursionError):
         return False
 

@@ -16,6 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.models import Finding, ScanResult, Severity
 from remmap.rules import make_finding
 from remmap.scanners._mcp_auth_audit.parsers import (
@@ -1408,7 +1409,7 @@ def _response_cache_key(
 
 
 def _python(audit: _Audit, text: str) -> None:
-    tree = ast.parse(text)
+    tree = _parse_python_source(text)
     aliases: dict[str, str] = {}
     imports: set[str] = set()
 

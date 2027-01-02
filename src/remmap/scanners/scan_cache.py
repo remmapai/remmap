@@ -10,6 +10,8 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Iterator
 
+from remmap._python_parse import parse_source as _parse_python_source
+
 _AST = ast.AST
 
 
@@ -82,13 +84,13 @@ def _collect(node: ast.AST) -> tuple[ast.AST, ...]:
 def parse_python(text: str) -> ast.AST:
     cache = _current.get()
     if cache is None or not isinstance(text, str):
-        return ast.parse(text)
+        return _parse_python_source(text)
     key = (len(text), hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest())
     tree = cache.trees.get(key)
     if tree is not None:
         cache.trees.move_to_end(key)
         return tree
-    tree = ast.parse(text)
+    tree = _parse_python_source(text)
     # A bounded source budget limits memory use on very large repositories.
     cost = len(text) + 128
     if cost <= 1_000_000:

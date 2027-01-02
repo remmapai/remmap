@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from remmap._python_parse import literal_source as _literal_python_source
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.models import ScanResult
 from remmap.rules import make_finding
 from remmap.scanners.common import (
@@ -667,7 +669,7 @@ def _python_nodes(tree: ast.Module, *, all_functions: bool = False) -> list[ast.
 
 
 def _python_analysis(text: str) -> tuple[list[Signal], list[str]]:
-    tree = ast.parse(text)
+    tree = _parse_python_source(text)
     aliases: dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -1850,7 +1852,7 @@ class _Audit:
         for node in tree.body:
             if isinstance(node, ast.Assign):
                 try:
-                    value = ast.literal_eval(node.value)
+                    value = _literal_python_source(node.value)
                 except (ValueError, TypeError, SyntaxError, RecursionError):
                     continue
                 for target in node.targets:
@@ -1861,7 +1863,7 @@ class _Audit:
             if isinstance(node, ast.Name):
                 return constants.get(node.id)
             try:
-                return ast.literal_eval(node)
+                return _literal_python_source(node)
             except (ValueError, TypeError, SyntaxError, RecursionError):
                 return None
 
@@ -1992,7 +1994,7 @@ class _Audit:
 
         if manifest.name == "setup.py":
             try:
-                tree = ast.parse(text)
+                tree = _parse_python_source(text)
             except (SyntaxError, ValueError, RecursionError):
                 if direct:
                     self.result.errors.append(

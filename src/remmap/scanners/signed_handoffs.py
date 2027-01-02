@@ -12,6 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.models import Finding, ScanResult
 from remmap.rules import make_finding
 from remmap.scanners._mcp_auth_audit.parsers import (
@@ -696,7 +697,7 @@ _CHAIN_NAME = re.compile(
 
 
 def _python(audit: _Audit, text: str) -> None:
-    tree = ast.parse(text)
+    tree = _parse_python_source(text)
     scopes = [n for n in ast.walk(tree) if isinstance(n, _SCOPES)]
     parents: dict[ast.AST, ast.AST] = {}
     for parent in ast.walk(tree):

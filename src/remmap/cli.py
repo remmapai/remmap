@@ -1684,10 +1684,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                     list_only=bool(getattr(args, "list_agents", False)),
                     allowed_scanners=allowed_scanners_eff,
                 )
-            elif allowed_scanners_eff is not None:
-                result = scan_auto(args.target, allowed_scanners=allowed_scanners_eff)
             else:
-                result = scan_auto(args.target)
+                from remmap.scanners.auto import defer_overlap_consolidation
+                overlap_token = defer_overlap_consolidation.set(True)
+                try:
+                    if allowed_scanners_eff is not None:
+                        result = scan_auto(args.target, allowed_scanners=allowed_scanners_eff)
+                    else:
+                        result = scan_auto(args.target)
+                finally:
+                    defer_overlap_consolidation.reset(overlap_token)
             if getattr(args, "git_history", False):
                 gh_res = scan_git_history(args.target, depth=getattr(args, "git_history_depth", 50))
                 result.scanners_run.append("secrets")
@@ -1842,10 +1848,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         baseline_root = "."
     if getattr(args, "write_baseline", None):
         apply_policy(result, policy, baseline_fps=set(), target_root=policy_target)
+        if "overlap_token" in locals():
+            from remmap.scanners.overlap import consolidate_overlapping_findings
+            result.findings = consolidate_overlapping_findings(result.findings, repeated_documentation=True)
         count = save_baseline(result.findings, args.write_baseline, _baseline_root_path(baseline_root))
         sys.stderr.write(f"Wrote {count} finding(s) to baseline: {args.write_baseline}\n")
     else:
         apply_policy(result, policy, baseline_fps=set(), target_root=policy_target)
+        if "overlap_token" in locals():
+            from remmap.scanners.overlap import consolidate_overlapping_findings
+            result.findings = consolidate_overlapping_findings(result.findings, repeated_documentation=True)
         if policy.baseline_path and not getattr(args, "skip_baseline", False):
             try:
                 loaded_baseline = load_baseline_file(policy.baseline_path)

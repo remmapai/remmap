@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from remmap._python_parse import parse_source as _parse_python_source
 from remmap.rules import make_finding
 from remmap.scanners.common import iter_files, rel_target, safe_read_text
 
@@ -497,7 +498,7 @@ def _py_secrets(text: str) -> list[int]:
     if "environ" not in text:
         return []
     try:
-        tree = ast.parse(text)
+        tree = _parse_python_source(text)
     except (SyntaxError, ValueError, RecursionError):
         return []
     imports: dict[str, str] = {}
