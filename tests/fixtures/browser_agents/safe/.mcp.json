@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "browser": {
+      "command": "npx",
+      "args": [
+        "@playwright/mcp@latest",
+        "--isolated",
+        "--allowed-origins",
+        "https://docs.example.com",
+        "--output-dir",
+        "./browser-output"
+      ]
+    }
+  },
+  "browser_agent": {
+    "headless": true,
+    "allowed_domains": [
+      "docs.example.com"
+    ],
+    "expose_cookies": false,
+    "trust_page_content": false,
+    "require_human_approval": true
+  }
+}

@@ -125,13 +125,19 @@ MODULES: dict[str, RemMapModule] = {
         scanners=("session_chains",),
         category="AI Security",
     ),
+    "browser-agents": RemMapModule(
+        name="browser-agents",
+        description="Opt-in offline audit of browser and computer-use agent navigation, downloads, session credentials, page content, and approval gates (BRW001-BRW005).",
+        scanners=("browser_agents",),
+        category="AI Security",
+    ),
 }
 
 PROFILES: dict[str, tuple[str, ...]] = {
     "agent": ("ai-security", "finops", "redteam"),
     "enterprise": ("ai-security", "infra", "supply-chain", "deps", "secrets", "compliance", "network"),
     "network": ("network", "infra"),
-    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains"}),
+    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents"}),
 }
 
 

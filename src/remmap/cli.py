@@ -371,7 +371,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--checklist", default=None, help="Print a read-only first-responder checklist (list, linux, macos, windows, cloud, ai-agent).")
         _add_common_flags(p)
         if name == "scan":
-            p.add_argument("--modules", default=None, help="Comma-separated modules to enable (see: remmap modules).")
+            p.add_argument("--modules", default=None, help="Comma-separated modules to enable (see: remmap modules). Opt-in browser-agents checks browser and computer-use agents (BRW001-BRW005).")
             p.add_argument("--only", default=None, help="Comma-separated scanner or module names to run exclusively (e.g. --only optimization).")
             p.add_argument("--disable-modules", default=None, help="Comma-separated modules to disable.")
             p.add_argument(
@@ -649,7 +649,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_site.add_argument("--deep", action="store_true", help="Run deep TLS cert/protocol, SPF, DMARC, CAA, DNSSEC, and BGP RPKI ROA checks.")
     _add_common_flags(p_site)
 
-    p_mods = sub.add_parser("modules", help="List available RemMap flagship modules, rule counts, and preset profiles.")
+    p_mods = sub.add_parser(
+        "modules",
+        help="List available RemMap flagship modules, rule counts, and preset profiles.",
+        description="List available RemMap flagship modules, rule counts, and preset profiles.",
+        epilog="Opt-in browser and computer-use checks: remmap scan . --modules browser-agents",
+    )
     p_mods.add_argument("-f", "--format", choices=("text", "json"), default="text")
 
     p_siem = sub.add_parser(

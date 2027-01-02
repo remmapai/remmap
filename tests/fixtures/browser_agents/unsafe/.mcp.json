@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "browser": {
+      "command": "npx",
+      "args": [
+        "@playwright/mcp@latest",
+        "--allowed-origins",
+        "*",
+        "--allow-unrestricted-file-access",
+        "--headless"
+      ],
+      "autoApprove": [
+        "browser_click",
+        "browser_navigate"
+      ]
+    }
+  },
+  "browser_agent": {
+    "headless": true,
+    "expose_cookies": true,
+    "trust_page_content": true,
+    "require_human_approval": false
+  }
+}

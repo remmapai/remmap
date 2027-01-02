@@ -3368,4 +3368,57 @@ _register(
 
 )
 
+_register(
+    RuleMetadata(
+        rule_id="BRW001",
+        scanner="browser_agents",
+        title="Browser Agent Has Unrestricted Navigation",
+        description="A browser or computer-use agent permits unrestricted navigation or opens model-selected URLs without a domain restriction.",
+        severity=Severity.HIGH,
+        remediation="Restrict navigation to an explicit list of allowed domains and schemes, including redirects, and keep browser web-security protections enabled.",
+        cwe=("CWE-918", "CWE-863"),
+        owasp_agentic=("ASI02", "ASI03"),
+    ),
+    RuleMetadata(
+        rule_id="BRW002",
+        scanner="browser_agents",
+        title="Unconfirmed Browser Download or File Write",
+        description="A browser agent automatically downloads files or writes to a path chosen by a model or a downloaded file without confirmation.",
+        severity=Severity.HIGH,
+        remediation="Require confirmation for downloads and file changes, use generated filenames, and confine all writes to a dedicated directory.",
+        cwe=("CWE-22", "CWE-73"),
+        owasp_agentic=("ASI02", "ASI05"),
+    ),
+    RuleMetadata(
+        rule_id="BRW003",
+        scanner="browser_agents",
+        title="Browser Session Credentials Exposed to Agent",
+        description="A browser agent exposes cookies, stored login sessions, or a personal browser profile to an agent or model.",
+        severity=Severity.HIGH,
+        remediation="Use an isolated browser profile and keep cookies and stored session credentials out of model context and agent tool results.",
+        cwe=("CWE-200", "CWE-522"),
+        owasp_agentic=("ASI03",),
+    ),
+    RuleMetadata(
+        rule_id="BRW004",
+        scanner="browser_agents",
+        title="Web Page Content Lacks an Untrusted Boundary",
+        description="Web page content is provided to a model without an untrusted-content boundary or is placed in privileged instructions.",
+        severity=Severity.MEDIUM,
+        remediation="Place page content in a separate, clearly delimited untrusted data message and keep it out of system and developer instructions.",
+        cwe=("CWE-74", "CWE-1427"),
+        owasp_agentic=("ASI01",),
+    ),
+    RuleMetadata(
+        rule_id="BRW005",
+        scanner="browser_agents",
+        title="Unattended Browser or Computer Control",
+        description="A browser or computer-use agent executes model-selected actions automatically without a human-approval gate.",
+        severity=Severity.MEDIUM,
+        remediation="Require human approval before browser or desktop actions that change state, and run unattended agents in an isolated environment.",
+        cwe=("CWE-862", "CWE-250"),
+        owasp_agentic=("ASI02", "ASI09"),
+    ),
+)
+
 enrich_compliance_metadata(RULES)

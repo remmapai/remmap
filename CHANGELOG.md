@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Browser and computer-use agent checks (BRW001-BRW005)**: opt-in `browser-agents` module checks Python code and JSON, JSONC, YAML, and TOML configuration for unrestricted navigation, unconfirmed downloads and file writes, exposure of browser session data, unbounded page content, and unattended control. Enable with `remmap scan . --modules browser-agents`. See [docs/BROWSER-AGENTS.md](docs/BROWSER-AGENTS.md).
 - **Agent security regression suites**: opt-in `remmap regression` turns RTM006-RTM010 scenario findings into reproducible offline CI cases, checks updated recordings against the original policy, compares baselines, and groups results by OWASP Agentic category. See [docs/REGRESSION-SUITES.md](docs/REGRESSION-SUITES.md).
 - **Session chain analysis (TRC038-TRC042)**: opt-in `session-chains` module correlates recorded agent tool calls to detect exfiltration through successive steps, intermediate storage, and other agents, as well as privilege escalation after prompt injection or authorization denial. Enable with `remmap scan . --modules session-chains`.
 - **Tool result and retrieved content inspection (RTM011-RTM015)**: opt-in runtime checks in ToolGuard and the stdio MCP proxy inspect tool results before they re-enter model context; `build_untrusted_context` checks and labels retrieved documents. The opt-in `untrusted-content` module audits recorded tool results and retrieval events. See [docs/UNTRUSTED-CONTENT.md](docs/UNTRUSTED-CONTENT.md).

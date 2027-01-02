@@ -314,6 +314,12 @@ Run `remmap scan . --modules session-chains` to check recorded agent sessions fo
 See [session chain analysis](docs/SESSION-CHAINS.md) for supported inputs and controls.
 This module is excluded from default scans and preset profiles.
 
+### Browser and computer-use agents
+
+Run `remmap scan . --modules browser-agents` to check browser and computer-use agents for unrestricted navigation, downloads, session data exposure, unbounded page content, and missing approval gates (BRW001-BRW005).
+See [browser and computer-use agent checks](docs/BROWSER-AGENTS.md) for supported inputs and controls.
+This module is excluded from default scans and preset profiles.
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:
