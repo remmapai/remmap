@@ -371,7 +371,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--checklist", default=None, help="Print a read-only first-responder checklist (list, linux, macos, windows, cloud, ai-agent).")
         _add_common_flags(p)
         if name == "scan":
-            p.add_argument("--modules", default=None, help="Comma-separated modules to enable (see: remmap modules). Opt-in browser-agents checks browser and computer-use agents (BRW001-BRW005). Opt-in provenance checks MCP server, skill, and plugin sources (PRO001-PRO005). Opt-in semantic-cache finds similar LLM requests in traces and checks LLM response caches (SMC001-SMC006). Opt-in signed-handoffs checks agent handoffs and tamper-evident records (HND001-HND005). Opt-in trajectory-analysis analyzes recorded agent trajectories for latency and failure modes (TRJ001-TRJ006); see also remmap trajectory-report --help. Opt-in context-delivery finds coding-agent file deliveries where diffs, cached context, or line ranges would suffice (CTD001-CTD004); see also remmap context-report --help. Opt-in self-improvement checks agent configurations, Python code, and skills for unreviewed self-modification, unbounded self-improvement loops, self-granted permissions, and automatic merging (SLF001-SLF004).")
+            p.add_argument("--modules", default=None, help="Comma-separated modules to enable (see: remmap modules). Opt-in browser-agents checks browser and computer-use agents (BRW001-BRW005). Opt-in provenance checks MCP server, skill, and plugin sources (PRO001-PRO005). Opt-in semantic-cache finds similar LLM requests in traces and checks LLM response caches (SMC001-SMC006). Opt-in signed-handoffs checks agent handoffs and tamper-evident records (HND001-HND005). Opt-in trajectory-analysis analyzes recorded agent trajectories for latency and failure modes (TRJ001-TRJ006); see also remmap trajectory-report --help. Opt-in context-delivery finds coding-agent file deliveries where diffs, cached context, or line ranges would suffice (CTD001-CTD004); see also remmap context-report --help. Opt-in self-improvement checks agent configurations, Python code, and skills for unreviewed self-modification, unbounded self-improvement loops, self-granted permissions, and automatic merging (SLF001-SLF004). Opt-in behavior-baseline compares recorded agent sessions with learned per-agent behavior (BHV001-BHV004); see also remmap behavior-baseline --help.")
             p.add_argument("--only", default=None, help="Comma-separated scanner or module names to run exclusively (e.g. --only optimization).")
             p.add_argument("--disable-modules", default=None, help="Comma-separated modules to disable.")
             p.add_argument(
@@ -656,7 +656,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         help="List available RemMap flagship modules, rule counts, and preset profiles.",
         description="List available RemMap flagship modules, rule counts, and preset profiles.",
-        epilog="Opt-in browser and computer-use checks: remmap scan . --modules browser-agents\nOpt-in extension provenance checks: remmap scan . --modules provenance\nOpt-in semantic caching checks: remmap scan . --modules semantic-cache\nOpt-in signed handoff checks: remmap scan . --modules signed-handoffs\nOpt-in trajectory latency and failure analysis: remmap scan . --modules trajectory-analysis\nOpt-in coding-agent context delivery: remmap scan . --modules context-delivery\nOpt-in self-improving agent checks: remmap scan . --modules self-improvement",
+        epilog="Opt-in browser and computer-use checks: remmap scan . --modules browser-agents\nOpt-in extension provenance checks: remmap scan . --modules provenance\nOpt-in semantic caching checks: remmap scan . --modules semantic-cache\nOpt-in signed handoff checks: remmap scan . --modules signed-handoffs\nOpt-in trajectory latency and failure analysis: remmap scan . --modules trajectory-analysis\nOpt-in coding-agent context delivery: remmap scan . --modules context-delivery\nOpt-in self-improving agent checks: remmap scan . --modules self-improvement\nOpt-in learned agent behavior checks: remmap scan . --modules behavior-baseline",
     )
     p_mods.add_argument("-f", "--format", choices=("text", "json"), default="text")
 
@@ -850,6 +850,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_context_parser(sub)
 
+    from remmap.scanners.behavior_baseline import add_parser as add_behavior_parser
+
+    add_behavior_parser(sub)
+
     return parser
 
 
@@ -997,6 +1001,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_lock_command(raw_args[2:])
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.subcommand == "behavior-baseline":
+        from remmap.scanners.behavior_baseline import run as run_behavior
+
+        return run_behavior(args)
 
     if args.subcommand == "context-report":
         from remmap.scanners.context_delivery import run as run_context

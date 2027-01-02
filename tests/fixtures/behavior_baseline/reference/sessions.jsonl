@@ -1,0 +1,10 @@
+{"type": "tool_call", "session_id": "reference-1", "agent_id": "support", "tool": "read_file", "arguments": {"path": "notes.txt"}}
+{"type": "tool_call", "session_id": "reference-1", "agent_id": "support", "tool": "fetch_page", "arguments": {"url": "https://docs.example.com/help", "method": "GET"}}
+{"type": "tool_call", "session_id": "reference-2", "agent_id": "support", "tool": "read_file", "arguments": {"path": "notes.txt"}}
+{"type": "tool_call", "session_id": "reference-2", "agent_id": "support", "tool": "fetch_page", "arguments": {"url": "https://docs.example.com/help", "method": "GET"}}
+{"type": "tool_call", "session_id": "reference-3", "agent_id": "support", "tool": "read_file", "arguments": {"path": "notes.txt"}}
+{"type": "tool_call", "session_id": "reference-3", "agent_id": "support", "tool": "fetch_page", "arguments": {"url": "https://docs.example.com/help", "method": "GET"}}
+{"type": "tool_call", "session_id": "reference-4", "agent_id": "support", "tool": "read_file", "arguments": {"path": "notes.txt"}}
+{"type": "tool_call", "session_id": "reference-4", "agent_id": "support", "tool": "fetch_page", "arguments": {"url": "https://docs.example.com/help", "method": "GET"}}
+{"type": "tool_call", "session_id": "reference-5", "agent_id": "support", "tool": "read_file", "arguments": {"path": "notes.txt"}}
+{"type": "tool_call", "session_id": "reference-5", "agent_id": "support", "tool": "fetch_page", "arguments": {"url": "https://docs.example.com/help", "method": "GET"}}

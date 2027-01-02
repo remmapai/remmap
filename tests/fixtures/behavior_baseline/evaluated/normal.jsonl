@@ -1,0 +1,2 @@
+{"type": "tool_call", "session_id": "normal", "agent_id": "support", "tool": "read_file", "arguments": {"path": "other.txt"}}
+{"type": "tool_call", "session_id": "normal", "agent_id": "support", "tool": "fetch_page", "arguments": {"url": "https://docs.example.com/faq", "method": "GET"}}

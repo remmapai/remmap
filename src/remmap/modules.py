@@ -173,13 +173,19 @@ MODULES: dict[str, RemMapModule] = {
         scanners=("self_improvement",),
         category="AI Security",
     ),
+    "behavior-baseline": RemMapModule(
+        name="behavior-baseline",
+        description="Opt-in offline comparison of agent traces with learned per-agent behavioral baselines (BHV001-BHV004).",
+        scanners=("behavior_baseline",),
+        category="AI Security",
+    ),
 }
 
 PROFILES: dict[str, tuple[str, ...]] = {
     "agent": ("ai-security", "finops", "redteam"),
     "enterprise": ("ai-security", "infra", "supply-chain", "deps", "secrets", "compliance", "network"),
     "network": ("network", "infra"),
-    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents", "mcp-lock", "provenance", "semantic-cache", "signed-handoffs", "trajectory-analysis", "context-delivery", "self-improvement"}),
+    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents", "mcp-lock", "provenance", "semantic-cache", "signed-handoffs", "trajectory-analysis", "context-delivery", "self-improvement", "behavior-baseline"}),
 }
 
 

@@ -365,7 +365,14 @@ Run `remmap scan . --modules self-improvement --fail-on none` to check agent sel
 See [self-improving agent governance](docs/SELF-IMPROVEMENT.md) for supported configurations, Python code, and skills.
 This module is excluded from default scans and preset profiles.
 
+### Learned agent behavior baselines
+
+Run `remmap behavior-baseline learn reference/ --output traces/remmap-behavior-baseline.json` to learn per-agent behavior from reviewed traces, then `remmap scan traces/ --modules behavior-baseline --fail-on none` to compare recorded sessions.
+See [learned agent behavior baselines](docs/BEHAVIOR-BASELINE.md) for supported traces and thresholds.
+This module is excluded from default scans and preset profiles.
+
 ## Output Formats & CI Gating
+
 
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

@@ -2857,6 +2857,45 @@ _register(
     ),
 )
 
+_register(
+    RuleMetadata(
+        rule_id='BHV001',
+        scanner='behavior_baseline',
+        title='Agent Uses Tool Outside Learned Behavior',
+        description='An agent session uses a tool that the same agent and task type did not use in reviewed reference sessions.',
+        severity=Severity.MEDIUM,
+        remediation='Review the session and its inputs. If the tool use is authorized, update the behavior baseline from reviewed reference traces.',
+        cwe=(),
+    ),
+    RuleMetadata(
+        rule_id='BHV002',
+        scanner='behavior_baseline',
+        title='Agent Contacts Destination Outside Learned Behavior',
+        description="A recorded tool call contacts a destination that this tool did not contact in the agent's reviewed reference sessions.",
+        severity=Severity.MEDIUM,
+        remediation='Verify the destination and the input that led to the call. Include authorized destinations only by relearning from reviewed traces.',
+        cwe=(),
+    ),
+    RuleMetadata(
+        rule_id='BHV003',
+        scanner='behavior_baseline',
+        title='Agent Write Action Outside Learned Behavior',
+        description="A tool records a write action, although the same tool only performed other actions in the agent's reviewed reference sessions.",
+        severity=Severity.MEDIUM,
+        remediation='Review the recorded change and require approval before allowing the agent to perform new write actions.',
+        cwe=(),
+    ),
+    RuleMetadata(
+        rule_id='BHV004',
+        scanner='behavior_baseline',
+        title='Agent Session Exceeds Learned Tool-Call Volume',
+        description="An agent session records substantially more tool calls than the agent's reviewed reference sessions.",
+        severity=Severity.LOW,
+        remediation='Check the session for unexpected repetition or diverted activity and apply tool-call limits where appropriate.',
+        cwe=(),
+    ),
+)
+
 enrich_compliance_metadata(RULES)
 # ---------------------------------------------------------------------------
 # First-Class AI Optimization Pillar Rules (OPT001 - OPT019)

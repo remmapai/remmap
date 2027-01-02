@@ -1,0 +1,27 @@
+{
+  "format": "remmap-behavior-baseline",
+  "profiles": [
+    {
+      "call_limit": 20,
+      "max_calls": 2,
+      "profile": "f87b1b5b3b8358ee3d8ce297565786ef3ee5ae517aeaca2b5a9df26ee42fb7a9",
+      "sessions": 5,
+      "tools": {
+        "47ccbdf0282dff583945ee7e7b87440ba0aa8c0eccd3253edea16e0156e0cdc9": {
+          "destinations": [
+            "3e53d3f870f480b5e3264a9a7e4080001ca6b56549bf2e0e76085f01d40f05c8"
+          ],
+          "open_destinations": false,
+          "writes": false
+        },
+        "a0f03bf7b766da971421ebace6d2e723653f6402be3f718e119c18a5e8dac4b3": {
+          "destinations": [],
+          "open_destinations": false,
+          "writes": false
+        }
+      }
+    }
+  ],
+  "salt": "fixture-salt",
+  "version": 1
+}

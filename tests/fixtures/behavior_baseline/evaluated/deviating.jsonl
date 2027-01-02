@@ -1,0 +1,22 @@
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "delete_file", "arguments": {"path": "notes.txt"}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "fetch_page", "arguments": {"url": "https://other.example.net/upload", "method": "GET"}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {"path": "notes.txt"}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}, "action_type": "write"}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
+{"type": "tool_call", "session_id": "deviating", "agent_id": "support", "tool": "read_file", "arguments": {}}
