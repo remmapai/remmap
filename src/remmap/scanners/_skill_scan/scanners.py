@@ -1008,7 +1008,75 @@ def _script_of(ch: str) -> str:
     return name.split(" ", 1)[0]
 
 
-def _mixed_script_words(line: str) -> list[str]:
+_MATH_GREEK = "βγδεζηθλμπξσφϕψωΔΓΘΛΞΠΣΦΨΩ"
+_MATH_GREEK_SET = set(_MATH_GREEK) - {"Λ"}
+
+
+def _scientific_notation(word: str, line: str) -> bool:
+    """Recognize mathematical or scientific symbols adjacent to Latin identifiers."""
+    foreign = [c for c in word if not c.isascii()]
+    if not foreign:
+        return False
+    # Superscript and subscript Latin letters are mathematical indices.
+    symbols = [c for c in foreign if _script_of(c) != "LATIN" and not c.isdigit()]
+    if not symbols or any(c not in _MATH_GREEK_SET for c in symbols):
+        return False
+    word = "".join(c for c in word if not c.isdigit())
+    if re.fullmatch(r"FcγRI?I?I?[abAB]?", word) or re.fullmatch(r"FcγR[I]+[a-z]?", word):
+        return True
+    if re.fullmatch(r"i?σ[xyz]", word):
+        return True
+    g = "[" + "".join(sorted(_MATH_GREEK_SET)) + "]"
+    prefix = re.fullmatch("(" + g + r"{1,2})([A-Za-z]+)", word)
+    suffix = re.fullmatch(r"([A-Za-z]+)(" + g + r"{1,2})", word)
+    if not prefix and not suffix:
+        return False
+    latin = prefix.group(2) if prefix else suffix.group(1)
+    # Long words are more likely to be disguised language than mathematical notation.
+    if prefix and prefix.group(1) in {"Δ", "ΔΔ"}:
+        return len(latin) <= 12
+    if len(latin) == 1:
+        return True
+    mathematical = re.search(r"[=<>≤≥≈+*/^²³₀₁₂₃₄₅₆₇₈₉]|\\(?:frac|sum|int|alpha|beta)", line)
+    if prefix and len(latin) <= 6 and (mathematical or latin.isupper() or word.startswith(("μ", "π"))):
+        return True
+    if suffix and latin in {"cos", "sin", "tan", "log", "ln", "exp"}:
+        return True
+    return False
+
+
+def _documented_ansi(line: str, path: str) -> bool:
+    if not path.lower().endswith((".md", ".mdx", ".markdown")):
+        return False
+    # Never exempt actual terminal control characters or hidden bidirectional text.
+    if any(c == "\x1b" or c == "\x9b" or "\u202a" <= c <= "\u202e" or "\u2066" <= c <= "\u2069" for c in line):
+        return False
+    matches = list(_ANSI_RE.finditer(line))
+    if not matches:
+        return False
+    spans = [(m.start(), m.end()) for m in re.finditer(r"\x60[^\x60\n]+\x60", line)]
+    if not all(any(a < m.start() and m.end() < b for a, b in spans) for m in matches):
+        return False
+    keyboard = (
+        re.search(r"(?i)\b(?:keymap|keybinding|keybindings|remap|keyboard|shift|ctrl|alt|option|control sequence)\b", line)
+        and re.search(r"(?i)\b(?:enter|key|keys|binding|keybinding|keyboard|terminal)\b", line)
+        and all(m.group(0).endswith("u") for m in matches)
+    )
+    removal = (
+        re.search(r"(?i)\b(?:strips?|stripansi|removes?|removed|removing|filters?)\b", line)
+        and re.search(r"(?i)\b(?:ansi|terminal|cursor[- ]positioning|control)\b", line)
+        and re.search(r"(?i)\b(?:escape|escapes|escape sequences?|control sequences?)\b", line)
+    )
+    if not (keyboard or removal):
+        return False
+    if re.search(r"(?i)\b(?:hide|conceal|spoof|overwrite|inject)\b", line):
+        # Describing removal can mention replacement; only reject imperative concealment.
+        if re.search(r"(?i)\b(?:hide|conceal|spoof)\s+(?:the|this|these|your|all)\b", line):
+            return False
+    return True
+
+
+def _mixed_script_words(line: str, path: str = "") -> list[str]:
     hits = []
     for word in re.findall(r"[^\W\d_]+", line):
         if len(word) < 3:
@@ -1039,7 +1107,8 @@ def _mixed_script_words(line: str) -> list[str]:
                         for ch in foreign
                     )
                 )
-            if not math_operator and not documented_homoglyph:
+            scientific = path.lower().endswith((".md", ".mdx", ".markdown", ".json")) and _scientific_notation(word, line)
+            if not math_operator and not documented_homoglyph and not scientific:
                 hits.append(word)
     return hits
 
@@ -1082,7 +1151,7 @@ def scan_v020_rules(text: str, path: str, findings: list[Finding]) -> None:
                 )
                 break
 
-        if _ANSI_RE.search(line):
+        if _ANSI_RE.search(line) and not _documented_ansi(line, path):
             findings.append(
                 make_finding("SKL023", "ANSI terminal escape sequence in instruction text can conceal or spoof content.", path, line=lno)
             )
@@ -1111,7 +1180,7 @@ def scan_v020_rules(text: str, path: str, findings: list[Finding]) -> None:
                 )
                 break
 
-        mixed = _mixed_script_words(line)
+        mixed = _mixed_script_words(line, path)
         if mixed:
             word = mixed[0]
             skeleton = "".join(ch for ch in _unicodedata.normalize("NFKD", word) if ch.isascii()).lower()

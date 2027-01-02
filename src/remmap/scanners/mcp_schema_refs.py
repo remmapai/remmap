@@ -194,8 +194,16 @@ def scan_resolver_source(text: str, rel: str, suffix: str) -> list:
                 if _JS_RESTRICTED.search(tail):
                     continue
                 hits.append((m.start(), "json-schema-ref-parser resolves HTTP and file references unless resolve.http and resolve.file are disabled"))
+    definition = (
+        re.compile(r"(?<![\w.])(?:def|class)[ \t]+$")
+        if suffix == ".py"
+        else re.compile(r"(?<![\w.])(?:function\*?|class)[ \t]+$")
+    )
     lines = text.splitlines()
     for pos, why in hits:
+        # Preserve any actual resolver call on the same line as a definition.
+        if definition.search(text[max(0, pos - 128):pos]):
+            continue
         line = line_number_for_offset(text, pos)
         evidence = lines[line - 1].strip()[:200] if 0 < line <= len(lines) else ""
         findings.append(

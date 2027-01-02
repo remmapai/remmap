@@ -41,10 +41,6 @@ def test_plugin_finding_remains_when_distinct_or_standalone():
             "Plugin 'demo' MCP server 'service' runs unpinned package 'different' via npx.", line=4,
         ),
         make_finding(
-            "PLG002", ".mcp.json",
-            "Plugin 'demo' MCP server 'service' runs unpinned package 'sample@latest' via npx.", line=8,
-        ),
-        make_finding(
             "PLG002", "other.json",
             "Plugin 'demo' MCP server 'service' runs unpinned package 'sample@latest' via npx.", line=4,
         ),

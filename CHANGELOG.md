@@ -37,6 +37,11 @@
 - **Plugin bundle scanner (PLG001-PLG003)**: reviews Cursor, Claude Code, Codex, and Antigravity plugin bundles as one trust unit, flagging risky hook commands, unpinned or plaintext plugin MCP servers, and components that escape the bundle or conflict with bundled skills. The scanner belongs to the ai-security module.
 
 ### Precision improvements
+- **Self-improvement checks (SLF001, SLF003)**: require evidence of autonomous agent changes; ordinary registration, deployment, template rendering, and initialization no longer produce high-severity findings.
+- **Schema reference resolvers (MCP046)**: ignore function and class definitions while continuing to report resolver calls.
+- **Unpinned MCP packages (MCP007, PLG002, SKL011)**: consolidate findings for the same file, server, and package across configuration lines, retaining rule aliases and locations.
+- **Memory advisories (MEM002, MEM004, MEM005)**: group repeated provenance and retention advisories per file, combine overlapping missing-expiration reports, and lower the severity of example-data advisories.
+- **Skill documentation (SKL026, SKL023, SKL002)**: recognize scientific notation and documented control sequences, and label credential descriptions in reference documentation as informational.
 - **Bundled Python distributions (PLG002)**: existing versioned wheels and source distributions referenced as local files inside a plugin are treated as pinned. Missing, remote, unversioned, and out-of-bundle references are still reported.
 - **Unreferenced helper scripts (SKL037)**: visible helpers with no risky behavior are reported at low severity; hidden or risky helpers retain their severity.
 - **Consequential actions (MCP026–MCP028)**: messages distinguish software actions from physical-device actions, and local Python decorator wrappers can supply tool annotations.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 
 from remmap.models import Finding, Severity
@@ -170,6 +171,93 @@ def _consolidate_same_location(findings: list[Finding], *, repeated_documentatio
     return consolidated
 
 
+def _package_key(f: Finding) -> tuple[str, str, str, str] | None:
+    if not f.line or f.rule_id not in {"MCP007", "PLG002", "SKL011"}:
+        return None
+    message = f.message
+    if f.rule_id == "SKL011":
+        match = re.fullmatch(r"MCP server '(.*)' runs unpinned (\S+) package '(.*)'\.", message, re.S)
+        if not match:
+            return None
+        server, launcher, package = match.groups()
+    else:
+        if f.rule_id == "PLG002":
+            plugin = re.match(r"Plugin '.*?' (?=MCP server ')", message, re.S)
+            if not plugin:
+                return None
+            message = message[plugin.end():]
+        match = re.fullmatch(r"MCP server '(.*)' runs unpinned package '(.*)' via (\S+)\.", message, re.S)
+        if not match:
+            return None
+        server, package, launcher = match.groups()
+    if not server or not package:
+        return None
+    return (_target(f), server, package, launcher)
+
+
+def _consolidate_packages(findings: list[Finding]) -> list[Finding]:
+    groups: dict[tuple[str, str, str, str], list[Finding]] = defaultdict(list)
+    for f in findings:
+        key = _package_key(f)
+        if key is not None:
+            groups[key].append(f)
+    removed: set[int] = set()
+    priority = {"MCP007": 0, "PLG002": 1, "SKL011": 2}
+    for group in groups.values():
+        if len({f.rule_id for f in group}) < 2:
+            continue
+        primary = min(group, key=lambda f: priority[f.rule_id])
+        primary.metadata = dict(primary.metadata or {})
+        for other in group:
+            if other is primary:
+                continue
+            om = other.metadata or {}
+            if other.severity.rank > primary.severity.rank:
+                primary.severity = other.severity
+            aliases = list(primary.metadata.get("aliases", []))
+            for alias in [other.rule_id, *om.get("aliases", [])]:
+                if alias != primary.rule_id and alias not in aliases:
+                    aliases.append(alias)
+            if aliases:
+                primary.metadata["aliases"] = aliases
+
+            locations = list(primary.metadata.get("additional_locations", []))
+            candidates = [(_target(other), other.line)]
+            candidates.extend((_target(other), int(line)) for line in om.get("additional_lines", []))
+            candidates.extend(
+                (str(loc["file"]), int(loc["line"]))
+                for loc in om.get("additional_locations", [])
+                if isinstance(loc, dict) and "file" in loc and "line" in loc
+            )
+            for file, line in candidates:
+                location = {"file": file, "line": line}
+                if (file, line) != (_target(primary), primary.line) and location not in locations:
+                    locations.append(location)
+            if locations:
+                primary.metadata["additional_locations"] = locations
+            merged = list(primary.metadata.get("merged_findings", []))
+            record = {
+                "rule": other.rule_id,
+                "file": _target(other),
+                "line": other.line,
+                "severity": other.severity.value,
+            }
+            if record not in merged:
+                merged.append(record)
+            for previous in om.get("merged_findings", []):
+                if previous not in merged:
+                    merged.append(previous)
+            primary.metadata["merged_findings"] = merged
+            if om.get("plugin") and not primary.metadata.get("plugin"):
+                primary.metadata["plugin"] = om["plugin"]
+            if primary.metadata.get("baselined") and not om.get("baselined"):
+                primary.metadata.pop("baselined", None)
+            if other.remediation and other.remediation not in primary.remediation:
+                primary.remediation = (primary.remediation.rstrip() + " " + other.remediation).strip()
+            removed.add(id(other))
+    return [f for f in findings if id(f) not in removed]
+
+
 def _documentation_installation(f: Finding) -> bool:
     if f.rule_id != "SKL011" or not _target(f).lower().endswith((".md", ".mdx", ".markdown")):
         return False
@@ -206,6 +294,7 @@ def _group_across_files(f: Finding) -> tuple[str, str, str] | None:
 def consolidate_overlapping_findings(findings: list[Finding], *, repeated_documentation: bool = False) -> list[Finding]:
     """Consolidate overlaps and repeated advisory findings with recorded locations."""
     result = _consolidate_same_location(findings, repeated_documentation=repeated_documentation)
+    result = _consolidate_packages(result)
 
     for f in result:
         if (

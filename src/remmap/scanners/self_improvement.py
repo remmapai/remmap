@@ -588,7 +588,7 @@ def _markdown(audit: _Audit, text: str) -> None:
                     prefix = sentence[:modification.start()]
                     loop = _instruction_loop(sentence, modification)
                     automatic = bool(re.search(
-                        r"\b(?:automatically|autonomously|directly|immediately|continuously|recursively)\b"
+                        r"\b(?:automatically|autonomously|continuously|recursively)\b"
                         r"|\b(?:after|on)\s+every\b|\bafter\s+each\s+(?:run|iteration|evaluation|task|session)\b",
                         sentence, re.IGNORECASE,
                     )) or bool(_BYPASS.search(sentence))
@@ -821,6 +821,52 @@ def _open_target(call: ast.AST | None, env: dict[str, ast.AST]) -> str | None:
 
 _GUARD_CALL = re.compile(r"(?:require|ensure|wait_for|await|verify)_(?:\w+_)?(?:approval|human_review|confirmation|consent)")
 _GUARDRAIL_ATTR = {"guardrailsenabled", "safetychecksenabled", "permissionchecksenabled"}
+
+
+_GENERATED_CONTROL = re.compile(
+    r"(?:^|_)(?:generat(?:e|es|ed|ing|ion)|improv(?:e|es|ed|ing)|evolv(?:e|es|ed|ing)|"
+    r"optimiz(?:e|es|ed|ing)|optimis(?:e|es|ed|ing)|refin(?:e|es|ed|ing)|"
+    r"rewrit(?:e|es|ten|ing)|mutat(?:e|es|ed|ing)|revis(?:e|es|ed|ing)|"
+    r"synthesiz(?:e|es|ed|ing)|propos(?:e|es|ed|ing)|reflect(?:s|ed|ing)?|"
+    r"critiqu(?:e|es|ed|ing)|evolv|autonomous|selfimprov\w*|selfmodif\w*)(?:_|$)"
+)
+_MODEL_CALL = {
+    "llm", "model", "chat", "chat_model", "chatgpt", "openai", "anthropic", "ollama",
+    "completions", "completion", "responses", "langgraph", "agent_executor", "gemini", "genai",
+}
+_INFERENCE = {
+    "invoke", "ainvoke", "run", "arun", "create", "predict", "apredict", "complete",
+    "acomplete", "completion", "acompletion", "chat", "achat", "stream", "astream",
+    "ask", "aask", "call", "respond", "parse",
+}
+_MODEL_VALUES = re.compile(
+    r"(?:^|_)(?:llm|model|agent|ai|assistant)_(?:response|output|result|decision|suggestion|proposal|content)$"
+    r"|^(?:candidate|candidate_\w+|generated\w*|new_generated\w*)$"
+)
+_SELF_CONTEXT = re.compile(
+    r"(?:^|_)(?:update|change|modify|adapt|adjust|expand|learn|edit|overwrite)_(?:"
+    r"own(?:_\w+)?)$"
+    r"|(?:^|_)(?:apply|adopt|accept|install|commit)_(?:candidate|proposal|improvement|evolution|mutation)s?(?:_|$)"
+    r"|(?:^|_)(?:auto|automatically)_(?:update|modify|change|apply|adopt|rewrite)(?:_|$)"
+    r"|(?:^|_)(?:prompt|skill|agent|instruction|policy)_optimizer(?:_|$)"
+    r"|(?:^|_)optimize_(?:agent|self|policy|policies|instructions|tools)(?:_|$)"
+)
+_PERMISSION_SOURCE = re.compile(
+    r"(?:^|_)(?:request(?:ed)?|escalat\w*|elevat\w*|expand\w*|grant\w*|"
+    r"self_?grant\w*|decide\w*|decid\w*|select\w*)(?:_|$)"
+)
+
+
+def _autonomous_scope_name(name: str, permission: bool = False) -> bool:
+    if _SELF_NAME.search(name) or _SELF_CONTEXT.search(name):
+        return True
+    if permission:
+        return bool(re.search(
+            r"(?:^|_)(?:escalat\w*|self_?grant\w*|grant_self|expand_own|"
+            r"(?:modify|update|change|expand)_(?:own_)?(?:permissions|privileges|scopes))(?:_|$)",
+            name,
+        ))
+    return False
 
 
 def _python(audit: _Audit, text: str, *, direct: bool) -> None:
@@ -1062,11 +1108,165 @@ def _python(audit: _Audit, text: str, *, direct: bool) -> None:
                         return 1
             return None
 
+        # A write to an agent's controls is not by itself an autonomous change.
+        # Follow local values to distinguish generated changes from setup and registration.
+        flow: dict[str, list[ast.AST]] = {}
+        for binding_name, binding_value in [*module_env.items(), *bindings]:
+            flow.setdefault(binding_name, []).append(binding_value)
+        for loop_node in nodes:
+            if isinstance(loop_node, (ast.For, ast.AsyncFor)):
+                for item in ast.walk(loop_node.target):
+                    if isinstance(item, ast.Name):
+                        flow.setdefault(item.id, []).append(loop_node.iter)
+            elif isinstance(loop_node, (ast.AugAssign, ast.NamedExpr)):
+                target_node = loop_node.target
+                if isinstance(target_node, ast.Name):
+                    flow.setdefault(target_node.id, []).append(loop_node.value)
+
+        budget = [0]
+
+        def generated_value(value: ast.AST | None, permission: bool, seen: frozenset[str] = frozenset()) -> bool:
+            budget[0] += 1
+            if value is None or len(seen) > 12 or budget[0] > 5000:
+                return False
+
+            def follow(node: ast.AST, visited: frozenset[str] = seen) -> bool:
+                return generated_value(node, permission, visited)
+
+            if isinstance(value, ast.Constant):
+                return False
+            if isinstance(value, ast.Call):
+                call_name = _name(value.func)
+                parts = [_snake(part) for part in call_name.split(".")]
+                last = parts[-1]
+                if last in {"set", "list", "dict", "tuple", "sorted", "str", "copy", "deepcopy"} and value.args:
+                    return follow(value.args[0])
+                # Template rendering fills in an existing prompt; inspect interpolated values only.
+                if last in {"replace_placeholders", "render_template", "substitute", "safe_substitute", "format", "format_map"}:
+                    return any(follow(a) for a in [*value.args, *(k.value for k in value.keywords)])
+                if _GENERATED_CONTROL.search(last):
+                    return True
+                if last in _INFERENCE and any(part in _MODEL_CALL or part.endswith(("_llm", "_model")) for part in parts[:-1]):
+                    return True
+                if last in {"llm", "ask_llm", "call_llm", "query_llm", "ask_model", "call_model", "query_model", "llm_call"}:
+                    return True
+                if permission and _PERMISSION_SOURCE.search(last):
+                    return True
+                if isinstance(value.func, ast.Attribute) and last not in {
+                    "get_memory", "read", "read_text", "read_bytes",
+                }:
+                    # Follow transformations of an already generated value.
+                    if last in {
+                        "strip", "lstrip", "rstrip", "lower", "upper", "replace", "split",
+                        "splitlines", "join", "encode", "decode", "copy", "get", "loads",
+                        "dumps", "content", "text", "model_dump", "dict",
+                    } and follow(value.func.value):
+                        return True
+                return any(follow(a) for a in [
+                    *value.args, *(k.value for k in value.keywords)
+                ])
+            if isinstance(value, ast.Name):
+                name = value.id
+                sn = _snake(name)
+                if name in seen:
+                    return False
+                if _GENERATED_CONTROL.search(sn) or _MODEL_VALUES.search(sn):
+                    return True
+                if permission and re.search(
+                    r"(?:^|_)(?:requested|escalated|elevated|expanded|self_granted|agent_selected)(?:_|$)", sn
+                ):
+                    return True
+                return any(generated_value(v, permission, seen | {name}) for v in flow.get(name, []))
+            if isinstance(value, ast.Attribute):
+                sn = _snake(value.attr)
+                if _GENERATED_CONTROL.search(sn) or _MODEL_VALUES.search(sn):
+                    return True
+                if permission and re.search(
+                    r"(?:^|_)(?:requested|escalated|elevated|expanded|self_granted|agent_selected)(?:_|$)", sn
+                ):
+                    return True
+                # Do not treat unrelated instance attributes as a generated object.
+                return follow(value.value) if not isinstance(value.value, ast.Attribute) or (
+                    _name(value.value).split(".")[0] != "self"
+                ) else False
+            if isinstance(value, ast.Subscript):
+                return follow(value.value)
+            if isinstance(value, (ast.Lambda, ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+                if isinstance(value, ast.Lambda):
+                    return follow(value.body)
+                elements: list[ast.AST] = (
+                    [value.key, value.value] if isinstance(value, ast.DictComp) else [value.elt]
+                )
+                elements.extend(g.iter for g in value.generators)
+                return any(follow(e) for e in elements)
+            return any(follow(child) for child in ast.iter_child_nodes(value))
+
+        def autonomous(n: ast.AST, kind: int) -> bool:
+            if kind == 4:
+                return True
+            permission = kind == 3
+            contextual = _autonomous_scope_name(fname, permission) or _autonomous_scope_name(classname, permission)
+            values: list[ast.AST | None] = []
+
+            if isinstance(n, ast.Call):
+                last = _name(n.func).split(".")[-1]
+                if _n(last) in _GRANT_TOOLS or _n(last) in _SELF_TOOLS:
+                    return True
+                name_is_copy = _name(n.func) in {
+                    "shutil.copy", "shutil.copyfile", "shutil.move", "os.replace", "os.rename"
+                }
+                if isinstance(n.func, ast.Attribute) and last in {"write_text", "write_bytes"}:
+                    if _path(n.func.value, env) == "__file__":
+                        return True
+                if isinstance(n.func, ast.Attribute) and last in {"write", "writelines"}:
+                    receiver = n.func.value
+                    resolved = env.get(receiver.id) if isinstance(receiver, ast.Name) else receiver
+                    if _open_target(resolved, env) == "__file__":
+                        return True
+                if name_is_copy and len(n.args) >= 2 and _path(n.args[1], env) == "__file__":
+                    return True
+                values = list(n.args) + [kw.value for kw in n.keywords]
+                if name_is_copy and values:
+                    values = values[:1]
+            elif isinstance(n, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+                targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+                for target in targets:
+                    dest = target.value if isinstance(target, ast.Subscript) else target
+                    if (
+                        isinstance(dest, ast.Attribute)
+                        and _n(dest.attr) in _GUARDRAIL_ATTR
+                        and isinstance(n.value, ast.Constant)
+                        and n.value.value is False
+                    ):
+                        return True
+                values = [n.value]
+
+            budget[0] = 0
+            generated = any(generated_value(v, permission) for v in values)
+            if generated:
+                return True
+            # Preserve the existing finding if a complex data-flow expression exceeds the analysis limit.
+            if budget[0] > 5000:
+                return True
+            if contextual:
+                # Explicit self-improvement functions may apply unknown or fixed controls.
+                # Restoring an initial value is not a new autonomous change.
+                if values and all(
+                    isinstance(v, (ast.Name, ast.Attribute))
+                    and re.search(r"(?:^|_)(?:original|initial|previous|default)(?:_|$)", _snake(_name(v).split(".")[-1]))
+                    for v in values
+                ):
+                    return False
+                return True
+            return False
+
         mutations: dict[ast.AST, int] = {}
         for n in nodes:
             if not isinstance(n, (ast.Call, ast.Assign, ast.AugAssign, ast.AnnAssign)):
                 continue
             kind = mutation(n)
+            if kind and not autonomous(n, kind):
+                continue
             if kind:
                 mutations[n] = kind
                 audit.recognized = True

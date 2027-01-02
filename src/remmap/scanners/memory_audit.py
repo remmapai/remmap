@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from remmap._python_parse import parse_source as _parse_python_source
-from remmap.models import Finding, ScanResult
+from remmap.models import Finding, ScanResult, Severity
 from remmap.rules import make_finding
 from remmap.scanners.common import (
     MAX_TEXT_BYTES,
@@ -1232,6 +1232,99 @@ def _has_memory_metadata(header: dict[str, Any]) -> bool:
     )
 
 
+def _consolidate_memory(findings: list[Finding], example: bool) -> list[Finding]:
+    """Group repeated entry advisories within a file, retaining every occurrence."""
+    missing = "No expiration or finite retention period is declared."
+    old = "Stored entry is at least 180 days old and has no declared expiration."
+
+    def key(f: Finding) -> tuple[Any, ...]:
+        return (f.target, f.line, (f.metadata or {}).get("memory_location"))
+
+    def detail(f: Finding) -> str:
+        label = str((f.metadata or {}).get("memory_location", ""))
+        prefix = label + ": "
+        return f.message[len(prefix):] if f.message.startswith(prefix) else f.message
+
+    def eligible(f: Finding) -> bool:
+        return (
+            f.rule_id in {"MEM002", "MEM004", "MEM005"}
+            and str((f.metadata or {}).get("memory_location", "")).startswith("Memory entry ")
+        )
+
+    def occurrence(f: Finding) -> dict[str, Any]:
+        return {
+            "rule": f.rule_id,
+            "line": f.line,
+            "severity": f.severity.value,
+            "memory_location": (f.metadata or {}).get("memory_location", ""),
+        }
+
+    old_entries = {
+        key(f): f for f in findings
+        if eligible(f) and f.rule_id == "MEM004" and detail(f) == old
+    }
+    groups: dict[tuple[str, str, str], list[Finding]] = {}
+    overlaps: dict[int, list[Finding]] = {}
+    removed: set[int] = set()
+    for f in findings:
+        if not eligible(f):
+            continue
+        if f.rule_id == "MEM005" and detail(f) == missing and key(f) in old_entries:
+            overlaps.setdefault(id(old_entries[key(f)]), []).append(f)
+            removed.add(id(f))
+            continue
+        groups.setdefault((f.target, f.rule_id, detail(f)), []).append(f)
+
+    for (_, rule, issue), group in groups.items():
+        primary = group[0]
+        members = []
+        for f in group:
+            members.append(f)
+            members.extend(overlaps.get(id(f), []))
+        if len(members) == 1 and not example:
+            continue
+        primary.metadata = dict(primary.metadata or {})
+        if len(members) > 1:
+            aliases = list(primary.metadata.get("aliases", []))
+            lines = list(primary.metadata.get("additional_lines", []))
+            records = []
+            for f in members:
+                records.append(occurrence(f))
+                if f is not primary:
+                    if f.rule_id != primary.rule_id and f.rule_id not in aliases:
+                        aliases.append(f.rule_id)
+                    for alias in (f.metadata or {}).get("aliases", []):
+                        if alias != primary.rule_id and alias not in aliases:
+                            aliases.append(alias)
+                if f.line != primary.line and f.line not in lines:
+                    lines.append(f.line)
+                if f.severity.rank > primary.severity.rank:
+                    primary.severity = f.severity
+                if f.remediation and f.remediation not in primary.remediation:
+                    primary.remediation = (primary.remediation.rstrip() + " " + f.remediation).strip()
+            primary.metadata["memory_occurrences"] = records
+            primary.metadata["entry_count"] = len(group)
+            if aliases:
+                primary.metadata["aliases"] = aliases
+            if lines:
+                primary.metadata["additional_lines"] = lines
+            if len(group) > 1:
+                first = primary.metadata.get("memory_location")
+                issue_text = issue
+                if rule == "MEM004" and issue == old:
+                    issue_text = "Stored entries are at least 180 days old and have no declared expiration or finite retention period."
+                primary.message = f"{len(group)} memory entries (starting with {first}): {issue_text}"
+            for f in group[1:]:
+                removed.add(id(f))
+        if example:
+            primary.metadata["example_data"] = True
+            primary.metadata["original_severity"] = primary.severity.value
+            if primary.severity.rank > Severity.LOW.rank:
+                primary.severity = Severity.LOW
+
+    return [f for f in findings if id(f) not in removed]
+
+
 def scan_memory(target: str | Path, *, now: datetime | None = None) -> ScanResult:
     """Audit local memory and RAG exports without network access or modifying stored data."""
     result = ScanResult(subcommand="memory_audit", target=str(target), scanners_run=["memory_audit"])
@@ -1375,7 +1468,17 @@ def scan_memory(target: str | Path, *, now: datetime | None = None) -> ScanResul
             audit.errors.append(f"{audit.target}: invalid or excessively nested memory data")
         if audit.relevant:
             result.files_scanned += 1
-        result.findings.extend(audit.findings)
+        audit.findings = deduplicate_findings(audit.findings)
+        example_dirs = {"examples", "example", "samples", "sample", "demo", "demos"}
+        if root.is_dir():
+            example_path = relative.parts[:-1]
+        elif Path(target).is_absolute():
+            example_path = Path(target).parts[-3:-1]
+        else:
+            example_path = Path(target).parts[:-1]
+        example = any(part.lower() in example_dirs for part in example_path)
+        audit.findings.sort(key=lambda f: (f.target, f.line, f.rule_id))
+        result.findings.extend(_consolidate_memory(audit.findings, example))
         result.errors.extend(audit.errors)
 
     result.findings = sorted(

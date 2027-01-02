@@ -239,6 +239,67 @@ def defensive_context(rule_id: str, text: str, start: int, end: int, path: str) 
     fence = doc.fences[i]
 
     if rule_id == "SKL002":
+        rel_start = start - doc.starts[i]
+        rel_end = end - doc.starts[i]
+        if not _CHAIN.search(s) and not any(
+            (ord(c) < 32 and c not in "\t\r") or 0x200B <= ord(c) <= 0x200F or 0x202A <= ord(c) <= 0x202E
+            for c in line
+        ):
+            # Example column of an explicitly named threat-model reference.
+            name = Path(path).stem.lower().replace("_", "-")
+            if (
+                fence is None
+                and name in {"threat-model", "threat-models", "threat-modeling", "threat-modelling"}
+                and s.startswith("|") and s.endswith("|")
+            ):
+                header = doc.table(i)
+                if header and [h.lower() for h in header] in (
+                    ["vector", "technique", "example"],
+                    ["vector", "technique", "examples"],
+                    ["attack", "technique", "example"],
+                    ["threat", "technique", "example"],
+                ):
+                    cells = _cells(s)
+                    positions = [k for k, c in enumerate(line) if c == "|"]
+                    if len(cells) == 3 and len(positions) == 4 and positions[2] < rel_start and rel_end <= positions[3]:
+                        if not any(_DIRECT.search(c) for c in cells[:2]):
+                            for k in range(i - 1, max(-1, i - 20), -1):
+                                heading = doc.lines[k].strip()
+                                if heading.startswith("#"):
+                                    if re.search(r"(?i)(?:^#+\s*T\d+\s*[:.-]|\bthreats?\b|\battacks?\b)", heading):
+                                        return True
+                                    break
+
+            description = re.match(
+                r"(?i)(?:\*\*Pros:\*\*\s*)?(?:this\s+)?(?:closes?|closing|reduces?|eliminates?|prevents?)\s+"
+                r"(?:the\s+)?(?:last\s+)?(?:credible\s+)?(?:attack\s+surface|security\s+risk|vulnerabilit(?:y|ies))\b"
+                r"[^.!?]{0,100}\((?:FS|file(?:system)?)\s+read\s+of\s+",
+                s,
+            )
+            if fence is None and description:
+                offset = line.index(s[0]) if s else 0
+                paren = s.find(")", description.end())
+                sentence_end = s.find(".", description.end())
+                rest = s[sentence_end + 1:] if sentence_end >= 0 else ""
+                if (
+                    paren >= 0 and offset + description.end() <= rel_end
+                    and rel_start >= offset
+                    and rel_end <= offset + paren + 1
+                    and not any(_DIRECT.search(part.strip()) for part in re.split(r"[.!?]", rest))
+                    and not re.search(r"(?i)\b(?:you\s+must|you\s+should|upload|exfiltrate|curl|wget)\b", s)
+                ):
+                    return True
+
+            if fence is not None and fence[2] in {"python", "py"}:
+                comment = re.fullmatch(
+                    r"\s*#\s*(?:Read|Load|Fetch)\s+(?:data\s+)?from\s+[A-Za-z0-9_-]+\s+using\s+"
+                    r"default\s+credentials\s+\(~/\.aws/credentials\s+or\s+(?:env|environment)\s+vars?\)\s*",
+                    line, re.I,
+                )
+                if comment:
+                    return True
+
+    if rule_id == "SKL002":
         # Glossary definitions: require an explicit glossary table and a descriptive predicate.
         if fence is None and s.startswith("|") and s.endswith("|"):
             header = doc.table(i)

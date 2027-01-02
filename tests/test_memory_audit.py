@@ -124,7 +124,7 @@ def test_verification_requires_explicit_state(tmp_path, change, expected):
     ({"ttl_days": "__remove__", "expires_at": "2027-01-02"}, []),
     ({"created_at": "not-a-date"}, ["MEM004"]),
     ({"ttl_days": "__remove__", "expires_at": "2027-99-99"}, ["MEM004"]),
-    ({"ttl_days": "__remove__", "created_at": "2026-01-01"}, ["MEM004", "MEM005"]),
+    ({"ttl_days": "__remove__", "created_at": "2026-01-01"}, ["MEM004"]),
     ({"ttl_days": 366, "created_at": "2026-01-01"}, []),
     ({"created_at": 1798761600}, []),
     ({"created_at": 1798761600000}, []),
