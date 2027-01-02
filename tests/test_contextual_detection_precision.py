@@ -380,14 +380,20 @@ def test_shared_parameters_group_operations_and_generated_variants(tmp_path):
     assert len(hits(result, "API002")) == 2
 
 
-def test_independent_parameters_remain_separate(tmp_path):
+def test_independent_parameters_remain_recorded_per_file(tmp_path):
     write(tmp_path, "openapi.json", shared_spec(shared=False))
     other = shared_spec(shared=False)
     other["info"]["title"] = "Different API"
     write(tmp_path, "openapi.public.json", other)
     result = scan_api(tmp_path)
     for rule in ("API011", "API016", "API030"):
-        assert len(hits(result, rule)) == 4
+        found = hits(result, rule)
+        assert {f.target for f in found} == {"openapi.json", "openapi.public.json"}
+        assert len(found) == 2
+        for finding in found:
+            records = finding.metadata["merged_findings"]
+            assert len(records) == 2
+            assert all(record["file"] == finding.target for record in records)
 
 
 @pytest.mark.parametrize("description,informational", [

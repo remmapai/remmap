@@ -57,6 +57,15 @@ remmap middleware policy recorded/ --min-calls 2 --exclude-tools 'shell*' --gran
 
 If a trace file also records grants for an agent, only that agent's calls matching those recorded grants are included from that file. Multiple grant declarations for the same agent in one file are combined.
 
+## Extracting grants from skill and subagent definitions
+
+```bash
+remmap middleware grants .claude/ --output grants.json
+remmap middleware policy recorded/ --grants grants.json
+```
+
+Offline extraction processes `SKILL.md` and subagent definitions in Markdown, JSON, and TOML formats. Directory discovery reads `SKILL.md` and definitions under `agents` or `subagents` directories, skipping symlinks. It reads `tools`, `allowed-tools`, `allowed_tools`, `allowedTools`, and permission maps, removing disallowed tools. Wildcards, patterns, and command-restricted grants (e.g., `Bash(git status *)`) are omitted with a warning. Definitions without explicit declarations are omitted. Conflicting definitions with the same name cause an error. The output file is never overwritten; use reviewed definitions.
+
 ## TRC031: granted tools not used in traces
 
 **TRC031** reports agents that are granted tools or tool patterns with no matching use by that agent in the recorded traces.

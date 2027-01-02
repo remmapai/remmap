@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Extract tool grants from definitions**: `remmap middleware grants` extracts explicit per-agent tool grants from reviewed skill and subagent definitions for use by middleware policies and behavior baselines. `remmap behavior-baseline learn --grants FILE` adds authorized tools only to the matching agent's learned profiles, reducing BHV001 reports for legitimate infrequent tools. See [docs/LEAST-PRIVILEGE-POLICIES.md](docs/LEAST-PRIVILEGE-POLICIES.md) and [docs/BEHAVIOR-BASELINE.md](docs/BEHAVIOR-BASELINE.md).
 - **Learned tool transitions and cross-file sessions (BHV005)**: `remmap behavior-baseline learn --learn-transitions` optionally learns the order of tool calls and reports unfamiliar transitions between known tools. `--cross-file` optionally combines exported fragments of the same explicitly identified session during learning and comparison. Both options are disabled unless requested. See [docs/BEHAVIOR-BASELINE.md](docs/BEHAVIOR-BASELINE.md).
 - **Learned agent behavior baselines (BHV001-BHV004)**: `remmap behavior-baseline learn` learns per-agent and per-task profiles from reviewed reference traces offline. The opt-in `behavior-baseline` module reports unfamiliar tools, unfamiliar destinations, new write actions, and unusually high tool-call volume. Enable with `remmap scan . --modules behavior-baseline`. See [docs/BEHAVIOR-BASELINE.md](docs/BEHAVIOR-BASELINE.md).
 - **Self-improving agent governance (SLF001-SLF004)**: opt-in `self-improvement` module checks agent configurations, Python code, and skills offline for unreviewed self-modification, self-improvement loops without limits, self-granted permissions, and automatic merging of self-generated changes. Enable with `remmap scan . --modules self-improvement`. See [docs/SELF-IMPROVEMENT.md](docs/SELF-IMPROVEMENT.md).
@@ -38,6 +39,8 @@
 - **Plugin bundle scanner (PLG001-PLG003)**: reviews Cursor, Claude Code, Codex, and Antigravity plugin bundles as one trust unit, flagging risky hook commands, unpinned or plaintext plugin MCP servers, and components that escape the bundle or conflict with bundled skills. The scanner belongs to the ai-security module.
 
 ### Precision improvements
+- **API specifications (API011, API016, API017, API018, API020, API021, API022, API030, API031)**: group repeated input-bound and documentation advisories per specification, preserving severity and every original occurrence. Suppression and saved baselines still apply to individual occurrences. See [docs/API-AND-AUTHENTICATION.md](docs/API-AND-AUTHENTICATION.md).
+- **Authentication translations (AUTH018)**: do not treat text-only translation catalogs as authentication configuration. Missing token-validation findings for actual configuration identify the line of the authentication setting.
 - **Self-improvement checks (SLF001, SLF003)**: require evidence of autonomous agent changes; ordinary registration, deployment, template rendering, and initialization no longer produce high-severity findings.
 - **Schema reference resolvers (MCP046)**: ignore function and class definitions while continuing to report resolver calls.
 - **Unpinned MCP packages (MCP007, PLG002, SKL011)**: consolidate findings for the same file, server, and package across configuration lines, retaining rule aliases and locations.

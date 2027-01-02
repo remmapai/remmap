@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+from dataclasses import replace
 from typing import Any, Callable
 
 from .auditors import (
@@ -87,6 +89,34 @@ def _expand_paths(paths: list[str]) -> list[str]:
     return expanded
 
 
+def _locate_auth_findings(content: str, findings: list[Finding]) -> list[Finding]:
+    """Attach the authentication setting's line to JSON token-validation findings."""
+    if not any(
+        f.rule_id == "AUTH018"
+        and f.line is None
+        and f.message.startswith("Auth is enabled but missing token validation configuration for:")
+        for f in findings
+    ):
+        return findings
+    pattern = re.compile(
+        r'"(auth|require_auth|auth_required|authentication|enable_auth|auth_enabled|'
+        r'mcp_require_auth|a2a_require_auth|auth_mode|authentication_mode|'
+        r'mcp_auth_mode|a2a_auth_mode)"\s*:',
+        re.IGNORECASE,
+    )
+    line = next((i for i, text in enumerate(content.splitlines(), 1) if pattern.search(text)), 1)
+    return [
+        replace(f, line=line)
+        if (
+            f.rule_id == "AUTH018"
+            and f.line is None
+            and f.message.startswith("Auth is enabled but missing token validation configuration for:")
+        )
+        else f
+        for f in findings
+    ]
+
+
 def audit_paths(
     paths: list[str],
     *,
@@ -143,6 +173,7 @@ def audit_paths(
                 else:
                     fmt, doc, line_map = parse_document(content, p)
                     kind, findings = _audit_parsed(fmt, doc, p, line_map, force_kind=force_kind, check_expiry=check_expiry)
+                findings = _locate_auth_findings(content, findings)
             except ParseError as exc:
                 kind = "error"
                 findings = [Finding("AUTH000", "error", p, str(exc))]

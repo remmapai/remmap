@@ -99,6 +99,14 @@ This adds exact tool names to every learned profile.
 It does not change tools already learned from reference sessions.
 For a newly added tool, write detection uses the tool name, and recorded network destinations remain subject to BHV002.
 
+### Per-agent grants
+
+```bash
+remmap behavior-baseline learn reference/ --grants grants.json --output traces/remmap-behavior-baseline.json
+```
+
+`grants.json` maps agents to exact tool names, e.g., `{"reader": ["Read", "Archive"]}`. This adds tools only to the learned profiles of the matching agent, unlike `--allow-tool` which applies to every profile. Use only reviewed grants. RemMap never infers grants from the traces being checked. This option can be combined with `--allow-tool`; all granted tool names must be exact, without wildcards. To generate this file from skill and subagent definitions, run [`remmap middleware grants`](LEAST-PRIVILEGE-POLICIES.md#extracting-grants-from-skill-and-subagent-definitions).
+
 ## Learned tool transitions
 
 Add `--learn-transitions` when learning a behavior baseline to compare the order of tool calls:

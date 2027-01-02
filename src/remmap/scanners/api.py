@@ -497,4 +497,7 @@ def scan_api(target: str | Path) -> ScanResult:
     result.findings = group_shared_findings(result.findings)
     result.findings = group_generated_variants(result.findings, variants)
     result.findings = group_reference_findings(result.findings, reference_sources)
+    from remmap.scanners.api_context import group_api_specification_findings
+
+    result.findings = group_api_specification_findings(result.findings)
     return result

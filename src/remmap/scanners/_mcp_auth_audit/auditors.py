@@ -704,6 +704,7 @@ def _walk_config(
                     )
                 elif _truthy_bool(val) or isinstance(val, dict):
                     state["auth_configured"] = True
+                    state.setdefault("auth_location", (full_key, k_str, line))
             elif k_low in ("auth_mode", "authentication_mode", "mcp_auth_mode", "a2a_auth_mode"):
                 if isinstance(val, str) and val.strip().lower() in ("none", "disabled", "off", "anonymous", "public"):
                     state["auth_disabled"] = True
@@ -712,6 +713,7 @@ def _walk_config(
                     )
                 elif isinstance(val, str) and val.strip():
                     state["auth_configured"] = True
+                    state.setdefault("auth_location", (full_key, k_str, line))
 
             # AUTH004 / AUTH018: Token transport via query/body
             if k_low in ("bearer_methods", "bearer_methods_supported", "token_transport"):
@@ -803,6 +805,52 @@ def _is_json_schema_document(doc: dict[str, Any], path: str) -> bool:
     )
 
 
+_AUTH018_TRANSLATION_CONFIG_KEYS = {
+    "issuer", "expected_issuer", "oauth_issuer", "jwt_issuer", "mcp_oauth_issuer",
+    "oidc_issuer", "audience", "expected_audience", "oauth_audience", "jwt_audience",
+    "mcp_oauth_audience", "jwks_uri", "jwks_url", "jwks_file", "jwks",
+    "public_key_file", "mcp_jwks_uri", "auth_mode",
+    "authentication_mode", "mcp_auth_mode", "a2a_auth_mode", "mcpservers",
+    "bearer_methods_supported", "authorization_servers",
+}
+_AUTH018_LOCALE_NAME = re.compile(
+    r"[a-z]{2,3}(?:[-_](?:[A-Z]{2}|[A-Z][a-z]{3}|[0-9]{3}|[a-z]{2}))*"
+    r"\.(?:json|ya?ml)"
+)
+
+
+def _auth018_translation_labels(doc: dict[str, Any], path: str) -> bool:
+    """Recognize locale catalogs containing only translated interface text."""
+    parts = path.replace("\\", "/").split("/")
+    if len(parts) < 2 or not _AUTH018_LOCALE_NAME.fullmatch(parts[-1]):
+        return False
+    if parts[-2].lower() not in _AUTH017_LOCALE_DIRS or not doc:
+        return False
+    stack: list[Any] = [doc]
+    seen = 0
+    while stack:
+        current = stack.pop()
+        if isinstance(current, dict):
+            for key, value in current.items():
+                k = str(key).lower()
+                if k in _AUTH018_TRANSLATION_CONFIG_KEYS or k in _AUTH_DISABLE_TRUE_KEYS:
+                    return False
+                if (
+                    k in _AUTH_ENABLE_FALSE_KEYS
+                    and isinstance(value, str)
+                    and (_truthy_bool(value) or _falsy_bool(value))
+                ):
+                    return False
+                stack.append(value)
+        elif isinstance(current, list):
+            stack.extend(current)
+        elif current is None or isinstance(current, str):
+            seen += 1
+        else:
+            return False
+    return seen > 0
+
+
 def audit_server_config(
     doc: dict[str, Any],
     path: str,
@@ -835,7 +883,12 @@ def audit_server_config(
         )
 
     # If auth is enabled/configured, require issuer, audience, and JWKS validation settings
-    if state["auth_configured"] and not state["auth_disabled"] and not schema_document:
+    if (
+        state["auth_configured"]
+        and not state["auth_disabled"]
+        and not schema_document
+        and not _auth018_translation_labels(doc, path)
+    ):
         missing = []
         if not state["has_issuer"]:
             missing.append("issuer")
@@ -850,6 +903,7 @@ def audit_server_config(
                     "error",
                     path,
                     f"Auth is enabled but missing token validation configuration for: {', '.join(missing)}",
+                    line=state.get("auth_location", ("", "", None))[2],
                 )
             )
 

@@ -94,6 +94,8 @@ Step-by-step guide: [Set up remmap in a repository](https://remmap.com/guides/se
 
 ## Incremental CI Adoption (Baselines, `.remmap.toml`, `.remmapignore`, Markdown Reports)
 
+See [API and authentication scan results](docs/API-AND-AUTHENTICATION.md) for grouped API advisories and authentication translation handling.
+
 Adopt RemMap in existing repositories without fixing historical findings all at once:
 
 ```bash
@@ -246,7 +248,7 @@ To mask secrets and personal data in tool inputs and outputs and check recorded 
 
 To check coding-agent settings for permissive approval modes, unrestricted shell allowlists, and hooks that execute remote code, run `remmap scan . --only agent_posture --fail-on high`. See [coding-agent settings posture](docs/CODING-AGENT-POSTURE.md) (`AGP001`–`AGP005`).
 
-To generate per-agent tool allowlists from recorded traces, run `remmap middleware policy agent_trace.jsonl`. See [least-privilege tool policies](docs/LEAST-PRIVILEGE-POLICIES.md) (`TRC031`).
+Extract reviewed tool grants from skill and subagent definitions with `remmap middleware grants .claude/ --output grants.json`. To generate per-agent tool allowlists from recorded traces, run `remmap middleware policy agent_trace.jsonl`. See [least-privilege tool policies](docs/LEAST-PRIVILEGE-POLICIES.md) (`TRC031`).
 
 To apply tool policies to an existing stdio MCP server, see [local stdio MCP proxy](docs/STDIO-MCP-PROXY.md).
 

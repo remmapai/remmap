@@ -404,7 +404,9 @@ def write_baseline(result: ScanResult, path: str | Path) -> int:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     seen: dict[str, dict[str, Any]] = {}
-    for f in result.findings:
+    from remmap.scanners.api_context import expand_api_specification_findings
+
+    for f in expand_api_specification_findings(result.findings):
         fp = finding_fingerprint(f)
         if fp not in seen:
             seen[fp] = {
@@ -492,7 +494,7 @@ def _is_inline_suppressed(
     return False
 
 
-def apply_policy(
+def _apply_policy(
     result: ScanResult,
     policy: RemMapPolicy,
     *,
@@ -544,3 +546,26 @@ def apply_policy(
     result.findings = kept
     result.suppressed += suppressed
     return result
+
+
+
+def apply_policy(
+    result: ScanResult,
+    policy: RemMapPolicy,
+    *,
+    baseline_fps: set[str] | None = None,
+    target_root: str | Path | None = None,
+) -> ScanResult:
+    """Apply policy to each occurrence, then regroup remaining API advisories."""
+    from remmap.scanners.api_context import (
+        expand_api_specification_findings,
+        group_api_specification_findings,
+    )
+
+    expanded = expand_api_specification_findings(result.findings)
+    if expanded is result.findings:
+        return _apply_policy(result, policy, baseline_fps=baseline_fps, target_root=target_root)
+    result.findings = expanded
+    filtered = _apply_policy(result, policy, baseline_fps=baseline_fps, target_root=target_root)
+    filtered.findings = group_api_specification_findings(filtered.findings)
+    return filtered

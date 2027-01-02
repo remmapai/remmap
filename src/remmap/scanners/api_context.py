@@ -221,3 +221,117 @@ def group_reference_findings(findings: list[Finding], sources: dict[str, str]) -
         )
         out.append(replace(f, severity=Severity.INFO, message=message, metadata=metadata))
     return out
+
+
+# Repeated input-bound and documentation advisories. Distinct security issues,
+# such as unconstrained URLs and disabled authentication, remain separate.
+SPECIFICATION_GROUP_RULES = {
+    "API011": "API path identifier constraints",
+    "API016": "String input length limits",
+    "API017": "Array input size limits",
+    "API018": "Numeric input limits",
+    "API020": "Rate-limit responses",
+    "API021": "Authentication error responses",
+    "API022": "Validation error responses",
+    "API030": "Input descriptions",
+    "API031": "Request and response examples",
+}
+
+
+def _is_specification_group(f: Finding) -> bool:
+    return isinstance(f.metadata, dict) and bool(f.metadata.get("api_specification_group"))
+
+
+def expand_api_specification_findings(findings: list[Finding]) -> list[Finding]:
+    """Restore individual occurrences before applying suppression or baselines."""
+    import copy
+
+    if not any(_is_specification_group(f) for f in findings):
+        return findings
+    out: list[Finding] = []
+    for f in findings:
+        if not _is_specification_group(f):
+            out.append(f)
+            continue
+        for item in f.metadata["merged_findings"]:
+            metadata = copy.deepcopy(item.get("metadata") or {})
+            for flag in ("original_severity", "baselined"):
+                if flag in f.metadata:
+                    metadata[flag] = f.metadata[flag]
+            out.append(replace(
+                f,
+                target=item["file"],
+                line=item["line"],
+                message=item["message"],
+                evidence=item["evidence"],
+                metadata=metadata,
+            ))
+    return out
+
+
+def group_api_specification_findings(findings: list[Finding]) -> list[Finding]:
+    """Return one advisory per specification, rule, severity, and remediation."""
+    import copy
+
+    findings = expand_api_specification_findings(findings)
+    groups: dict[tuple[Any, ...], list[Finding]] = {}
+    eligible: set[int] = set()
+
+    def key_of(f: Finding) -> tuple[Any, ...]:
+        return (
+            f.target, f.rule_id, f.severity, f.remediation,
+            bool((f.metadata or {}).get("baselined")),
+        )
+
+    for f in findings:
+        metadata = f.metadata or {}
+        if (
+            f.rule_id not in SPECIFICATION_GROUP_RULES
+            or metadata.get("reference_skill")
+            or metadata.get("merged_findings")
+        ):
+            continue
+        groups.setdefault(key_of(f), []).append(f)
+        eligible.add(id(f))
+
+    out: list[Finding] = []
+    emitted: set[tuple[Any, ...]] = set()
+    for f in findings:
+        key = key_of(f)
+        items = groups.get(key)
+        if id(f) not in eligible or not items or len(items) == 1:
+            out.append(f)
+            continue
+        if key in emitted:
+            continue
+        emitted.add(key)
+        records = [
+            {
+                "rule": item.rule_id,
+                "file": item.target,
+                "line": item.line,
+                "message": item.message,
+                "evidence": item.evidence,
+                "metadata": copy.deepcopy(item.metadata or {}),
+            }
+            for item in items
+        ]
+        count = sum(
+            1 + len((item.metadata or {}).get("additional_locations", []) or [])
+            for item in items
+        )
+        metadata = copy.deepcopy(f.metadata or {})
+        metadata.update({
+            "api_specification_group": True,
+            "occurrence_count": count,
+            "merged_findings": records,
+        })
+        out.append(replace(
+            f,
+            message=(
+                f"{SPECIFICATION_GROUP_RULES[f.rule_id]}: {count} occurrences in this API specification. "
+                f"First finding: {f.message}"
+            ),
+            metadata=metadata,
+        ))
+    return out

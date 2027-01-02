@@ -679,6 +679,7 @@ def learn_baseline(
     allow_tools: list[str] | None = None,
     learn_transitions: bool = False,
     cross_file: bool = False,
+    grants: dict[str, list[str]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, int]]:
     """Learn profiles from reviewed reference traces. The input is never modified."""
     if isinstance(min_sessions, bool) or not isinstance(min_sessions, int) or min_sessions < 2:
@@ -689,6 +690,17 @@ def learn_baseline(
         not isinstance(t, str) or not t.strip() or "*" in t for t in allow_tools
     ):
         raise ValueError("allowed tools must be exact, non-empty tool names")
+    if grants is not None:
+        if not isinstance(grants, dict):
+            raise ValueError("grants must map agents to lists of exact tool names")
+        for granted_agent, granted_tools in grants.items():
+            if not isinstance(granted_agent, str) or not granted_agent.strip() or not isinstance(granted_tools, list):
+                raise ValueError("grants must map agents to lists of exact tool names")
+            if any(
+                not isinstance(t, str) or not t.strip() or any(c in t for c in "*?[]")
+                for t in granted_tools
+            ):
+                raise ValueError("granted tools must be exact, non-empty tool names")
     root = Path(target)
     _check_root(root)
     salt = salt if salt is not None else secrets.token_hex(16)
@@ -699,6 +711,7 @@ def learn_baseline(
             "sessions": set(),
             "tasks": set(),
             "sequences": [],
+            "agent": None,
         }
     )
     seen: set[str] = set()
@@ -765,6 +778,7 @@ def learn_baseline(
             descriptor = (json.dumps([agent], ensure_ascii=True), descriptor[1])
         profile_id = _digest(salt, "profile", *descriptor)
         profile = profiles[profile_id]
+        profile["agent"] = descriptor[0]
         profile["counts"].append(len(session.calls))
         # Fragments sharing an explicit session identifier are not independent reference sessions.
         profile["sessions"].add(fragment.session)
@@ -800,7 +814,12 @@ def learn_baseline(
             }
             for tool_id, data in sorted(profile["tools"].items())
         }
-        for name in allow_tools or []:
+        profile_agent = json.loads(profile["agent"])[0]
+        profile_allowed = list(dict.fromkeys([
+            *(allow_tools or []),
+            *((grants or {}).get(profile_agent, []) if isinstance(profile_agent, str) else []),
+        ]))
+        for name in profile_allowed:
             tool_id = _digest(salt, "tool", name)
             if tool_id not in tools:
                 tools[tool_id] = {
@@ -820,7 +839,7 @@ def learn_baseline(
             from remmap.scanners import behavior_transitions
 
             saved_profile["transitions"] = behavior_transitions.learn(
-                profile["sequences"], salt, allow_tools or []
+                profile["sequences"], salt, profile_allowed
             )
         saved.append(saved_profile)
         if agent is not None:
@@ -845,6 +864,13 @@ def learn_baseline(
         "excluded_sessions": excluded,
         "unnamed_sessions": unnamed,
     }
+    if grants is not None:
+        matched_agents = {
+            json.loads(profile["agent"])[0]
+            for profile_id, profile in profiles.items()
+            if len(profile["sessions"]) >= min_sessions
+        }
+        summary["unmatched_grant_agents"] = sum(name not in matched_agents for name in grants)
     return baseline, summary
 
 
@@ -1261,6 +1287,12 @@ def add_parser(sub: Any) -> None:
         help="Include an authorized tool that is absent from reference traces in every learned profile; repeat for multiple tools.",
     )
     learn.add_argument(
+        "--grants",
+        default=None,
+        metavar="FILE",
+        help="Reviewed JSON file mapping each agent to exact authorized tools; adds tools only to matching agent profiles.",
+    )
+    learn.add_argument(
         "--learn-transitions",
         action="store_true",
         help="Also learn transitions between successive tools and enable BHV005 for this baseline.",
@@ -1312,8 +1344,16 @@ def add_parser(sub: Any) -> None:
 def run(args: argparse.Namespace) -> int:
     if args.behavior_action == "learn":
         try:
+            grants = None
+            if getattr(args, "grants", None):
+                from remmap.scanners.trace_tool_usage import strict_json
+
+                grants = strict_json(_read(Path(args.grants)))
+                if not isinstance(grants, dict):
+                    raise ValueError("grants must map agents to lists of exact tool names")
             data, summary = learn_baseline(
                 args.path,
+                grants=grants,
                 min_sessions=args.min_sessions,
                 agent=args.agent,
                 allow_tools=args.allow_tool,
@@ -1339,6 +1379,12 @@ def run(args: argparse.Namespace) -> int:
             f"Learned {summary['profiles']} behavior profile(s) from {summary['sessions']} session(s) "
             f"in {summary['files']} file(s); saved to {args.output}."
         )
+        if getattr(args, "grants", None) and summary.get("unmatched_grant_agents"):
+            print(
+                f"Warning: {summary['unmatched_grant_agents']} agent(s) in the grants file "
+                "did not match a learned profile.",
+                file=sys.stderr,
+            )
         if summary["insufficient_profiles"]:
             print(
                 f"Omitted {summary['insufficient_profiles']} profile(s) with too few reference sessions."

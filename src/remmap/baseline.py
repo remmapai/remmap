@@ -181,6 +181,9 @@ def load_baseline_file(path: str | Path) -> Baseline:
 
 
 def build_entries(findings: Iterable[Finding], root: str | Path | None = None) -> list[BaselineEntry]:
+    from remmap.scanners.api_context import expand_api_specification_findings
+
+    findings = expand_api_specification_findings(list(findings))
     grouped: dict[str, BaselineEntry] = {}
     for f in findings:
         fp = context_fingerprint(f, root)
@@ -240,6 +243,22 @@ class BaselineDiff:
 
 
 def diff_findings(findings: list[Finding], baseline: Baseline, root: str | Path | None = None) -> BaselineDiff:
+    """Compare individual occurrences so existing per-field baselines remain valid."""
+    from remmap.scanners.api_context import (
+        expand_api_specification_findings,
+        group_api_specification_findings,
+    )
+
+    expanded = expand_api_specification_findings(findings)
+    if expanded is findings:
+        return _diff_findings(findings, baseline, root)
+    diff = _diff_findings(expanded, baseline, root)
+    diff.new = group_api_specification_findings(diff.new)
+    diff.unchanged = group_api_specification_findings(diff.unchanged)
+    return diff
+
+
+def _diff_findings(findings: list[Finding], baseline: Baseline, root: str | Path | None = None) -> BaselineDiff:
     """Classify current findings as new or unchanged and list resolved baseline entries."""
     diff = BaselineDiff()
     if baseline.legacy_only:
@@ -291,7 +310,15 @@ def apply_baseline_to_result(
     include_baselined: bool = False,
 ) -> BaselineDiff:
     """Exclude baselined findings from gating and record a transparent summary."""
-    diff = diff_findings(list(result.findings), baseline, root)
+    from remmap.scanners.api_context import (
+        expand_api_specification_findings,
+        group_api_specification_findings,
+    )
+
+    expanded = expand_api_specification_findings(result.findings)
+    regroup = expanded is not result.findings
+    result.findings = expanded
+    diff = _diff_findings(list(result.findings), baseline, root)
     unchanged_ids = {id(f) for f in diff.unchanged}
     for f in diff.unchanged:
         if isinstance(f.metadata, dict):
@@ -299,6 +326,14 @@ def apply_baseline_to_result(
     if not include_baselined:
         result.findings = [f for f in result.findings if id(f) not in unchanged_ids]
         result.suppressed += len(diff.unchanged)
+    returned_diff = diff
+    if regroup:
+        result.findings = group_api_specification_findings(result.findings)
+        returned_diff = BaselineDiff(
+            new=group_api_specification_findings(diff.new),
+            unchanged=group_api_specification_findings(diff.unchanged),
+            resolved=diff.resolved,
+        )
     result.baseline = {
         "path": baseline.path,
         "suppressed": 0 if include_baselined else len(diff.unchanged),
@@ -311,7 +346,7 @@ def apply_baseline_to_result(
             for e, n in diff.resolved
         ],
     }
-    return diff
+    return returned_diff
 
 
 def is_baselined(finding: Finding) -> bool:

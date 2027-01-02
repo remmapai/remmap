@@ -642,6 +642,9 @@ def build_parser() -> argparse.ArgumentParser:
     from remmap.middleware.policy_generation import add_parser as add_policy_parser
 
     add_policy_parser(guard_sub)
+    from remmap.middleware.grant_extraction import add_parser as add_grants_parser
+
+    add_grants_parser(guard_sub)
     from remmap.middleware.stdio_proxy import add_parser as add_proxy_parser
 
     add_proxy_parser(guard_sub)
@@ -1106,6 +1109,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             from remmap.middleware.stdio_proxy import run as run_proxy
 
             return run_proxy(args)
+        if args.guard_action == "grants":
+            from remmap.middleware.grant_extraction import run as run_grants
+
+            return run_grants(args)
         if args.guard_action == "policy":
             from remmap.middleware.policy_generation import run as run_policy_generation
 
