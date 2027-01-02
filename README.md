@@ -359,6 +359,12 @@ Run `remmap context-report traces/ --format json` for a summary and estimated sa
 See [context delivery](docs/CONTEXT-DELIVERY.md) for supported trace formats and configuration.
 This module is excluded from default scans and preset profiles.
 
+### Self-improving agent governance
+
+Run `remmap scan . --modules self-improvement --fail-on none` to check agent self-modification, review requirements, loop limits, permissions, and automatic merging.
+See [self-improving agent governance](docs/SELF-IMPROVEMENT.md) for supported configurations, Python code, and skills.
+This module is excluded from default scans and preset profiles.
+
 ## Output Formats & CI Gating
 
 

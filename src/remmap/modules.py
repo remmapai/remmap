@@ -167,13 +167,19 @@ MODULES: dict[str, RemMapModule] = {
         scanners=("context_delivery",),
         category="AI Optimization",
     ),
+    "self-improvement": RemMapModule(
+        name="self-improvement",
+        description="Opt-in offline checks for agent self-modification, self-improvement loop limits, self-granted permissions, and automatic merging (SLF001-SLF004).",
+        scanners=("self_improvement",),
+        category="AI Security",
+    ),
 }
 
 PROFILES: dict[str, tuple[str, ...]] = {
     "agent": ("ai-security", "finops", "redteam"),
     "enterprise": ("ai-security", "infra", "supply-chain", "deps", "secrets", "compliance", "network"),
     "network": ("network", "infra"),
-    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents", "mcp-lock", "provenance", "semantic-cache", "signed-handoffs", "trajectory-analysis", "context-delivery"}),
+    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents", "mcp-lock", "provenance", "semantic-cache", "signed-handoffs", "trajectory-analysis", "context-delivery", "self-improvement"}),
 }
 
 

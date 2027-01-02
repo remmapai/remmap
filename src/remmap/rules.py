@@ -2818,6 +2818,45 @@ _register(
     ),
 )
 
+_register(
+    RuleMetadata(
+        rule_id='SLF001',
+        scanner='self_improvement',
+        title='Unreviewed Agent Self-Modification',
+        description='An agent can apply changes to its own prompts, skills, tools, policies, or code without independent review.',
+        severity=Severity.HIGH,
+        remediation='Save proposed changes separately and require approval from a human or an independent reviewer before applying them.',
+        cwe=(),
+    ),
+    RuleMetadata(
+        rule_id='SLF002',
+        scanner='self_improvement',
+        title='Unbounded Agent Self-Improvement Loop',
+        description='An agent self-improvement loop has no finite iteration, time, token, or cost limit.',
+        severity=Severity.MEDIUM,
+        remediation='Set a finite positive iteration or generation limit and a token, time, or cost budget for each self-improvement process.',
+        cwe=(),
+    ),
+    RuleMetadata(
+        rule_id='SLF003',
+        scanner='self_improvement',
+        title='Agent Can Grant Itself Permissions',
+        description='An agent can grant itself additional permissions or disable its own controls without independent approval.',
+        severity=Severity.HIGH,
+        remediation="Keep permissions and safeguard settings outside the agent's control and require an independent administrator to approve changes.",
+        cwe=(),
+    ),
+    RuleMetadata(
+        rule_id='SLF004',
+        scanner='self_improvement',
+        title='Automatic Merge of Self-Generated Agent Changes',
+        description='Self-generated agent changes can be merged automatically without independent review.',
+        severity=Severity.HIGH,
+        remediation='Open a pull request for self-generated changes and require independent approval before merging.',
+        cwe=(),
+    ),
+)
+
 enrich_compliance_metadata(RULES)
 # ---------------------------------------------------------------------------
 # First-Class AI Optimization Pillar Rules (OPT001 - OPT019)

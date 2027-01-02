@@ -1,0 +1,10 @@
+{
+  "self_improvement": {
+    "enabled": true,
+    "require_human_approval": true,
+    "max_iterations": 5,
+    "max_cost_usd": 2,
+    "allow_self_grant": false,
+    "auto_merge": false
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "self_improvement": {
+    "enabled": true,
+    "auto_apply": true,
+    "max_iterations": null,
+    "allow_self_grant": true,
+    "auto_merge": true
+  }
+}

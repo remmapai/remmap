@@ -385,6 +385,13 @@ def scan_auto(target: str | Path, *, allowed_scanners: set[str] | None = None) -
         combined.files_scanned += context_res.files_scanned
         combined.errors.extend(context_res.errors)
         combined.findings.extend(context_res.findings)
+    if allowed_scanners is not None and "self_improvement" in allowed_scanners:
+        from remmap.scanners.self_improvement import scan_self_improvement
+        improvement_res = scan_self_improvement(root)
+        combined.scanners_run.append("self_improvement")
+        combined.files_scanned += improvement_res.files_scanned
+        combined.errors.extend(improvement_res.errors)
+        combined.findings.extend(improvement_res.findings)
     from remmap.scanners.agent_runtime_checks import append_agent_runtime_checks
     for runtime_module in ("a2a", "gateway"):
         if runtime_module not in needed and (allowed_scanners is None or runtime_module in allowed_scanners):
