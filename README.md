@@ -352,7 +352,15 @@ Use `remmap trajectory-report traces/ --format json` for a summary of time by to
 See [trajectory analysis](docs/TRAJECTORY-ANALYSIS.md) for supported inputs and optional span attributes.
 This module is excluded from default scans and preset profiles.
 
+### Coding-agent context delivery
+
+Run `remmap scan traces/ --modules context-delivery --fail-on none` to find file context that could have been delivered as diffs or line ranges, or reused from earlier reads.
+Run `remmap context-report traces/ --format json` for a summary and estimated savings.
+See [context delivery](docs/CONTEXT-DELIVERY.md) for supported trace formats and configuration.
+This module is excluded from default scans and preset profiles.
+
 ## Output Formats & CI Gating
+
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:
 

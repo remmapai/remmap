@@ -378,6 +378,13 @@ def scan_auto(target: str | Path, *, allowed_scanners: set[str] | None = None) -
         combined.files_scanned += trajectory_res.files_scanned
         combined.errors.extend(trajectory_res.errors)
         combined.findings.extend(trajectory_res.findings)
+    if allowed_scanners is not None and "context_delivery" in allowed_scanners:
+        from remmap.scanners.context_delivery import scan_context_delivery
+        context_res = scan_context_delivery(root)
+        combined.scanners_run.append("context_delivery")
+        combined.files_scanned += context_res.files_scanned
+        combined.errors.extend(context_res.errors)
+        combined.findings.extend(context_res.findings)
     from remmap.scanners.agent_runtime_checks import append_agent_runtime_checks
     for runtime_module in ("a2a", "gateway"):
         if runtime_module not in needed and (allowed_scanners is None or runtime_module in allowed_scanners):

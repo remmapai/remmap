@@ -2779,6 +2779,45 @@ _register(
         cwe=(),
     ),
 )
+_register(
+    RuleMetadata(
+        rule_id='CTD001',
+        scanner='context_delivery',
+        title='Full File Delivered After a Small Change',
+        description='A coding agent received an entire file again after a small change, although it previously received that file in the same context.',
+        severity=Severity.LOW,
+        remediation="Send a unified diff against the version already in the agent's context, or the changed line ranges.",
+        cwe=(),
+    ),
+    RuleMetadata(
+        rule_id='CTD002',
+        scanner='context_delivery',
+        title='Unchanged File Repeatedly Delivered to Context',
+        description='A coding agent received the same complete file content more than once without a recorded context reset.',
+        severity=Severity.LOW,
+        remediation='Reuse the content already in context or return a short notice that the file has not changed.',
+        cwe=(),
+    ),
+    RuleMetadata(
+        rule_id='CTD003',
+        scanner='context_delivery',
+        title='Large File Delivered for a Localized Task',
+        description='A large file was delivered in full when the recorded selection or subsequent edits concerned only a small region.',
+        severity=Severity.LOW,
+        remediation='Use a line-range or symbol read with limited surrounding context, and request the whole file only when the task needs it.',
+        cwe=(),
+    ),
+    RuleMetadata(
+        rule_id='CTD004',
+        scanner='context_delivery',
+        title='Coding Agent Configured to Always Deliver Whole Files',
+        description='Context delivery configuration always sends whole files for initial reads, repeated reads, or reads after edits.',
+        severity=Severity.LOW,
+        remediation='Configure the coding agent to deliver diffs after edits, reuse unchanged context, and read selected ranges with a bounded file size.',
+        cwe=(),
+    ),
+)
+
 enrich_compliance_metadata(RULES)
 # ---------------------------------------------------------------------------
 # First-Class AI Optimization Pillar Rules (OPT001 - OPT019)
