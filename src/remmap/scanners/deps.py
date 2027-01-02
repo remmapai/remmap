@@ -342,6 +342,48 @@ def _check_safe_floor(name: str, version_spec: str, ecosystem: str) -> tuple[str
     return None
 
 
+def _is_internal_parent_package(path: Path, root: Path | None, spec: str, pkg: str) -> bool:
+    """Recognize a parent-directory dependency on a named package inside the scanned directory."""
+    if root is None or not root.is_dir() or not pkg:
+        return False
+    value = spec.strip()
+    if not value.lower().startswith("file:.."):
+        return False
+    local = value[5:]
+    if not (local == ".." or local.startswith("../")):
+        return False
+    if any(c in local for c in (chr(92), "?", "#", "%", chr(0), ":")):
+        return False
+    try:
+        boundary = root.resolve(strict=True)
+        source = path.resolve(strict=True)
+        if not source.is_relative_to(boundary):
+            return False
+        destination = source.parent
+        for part in local.split("/"):
+            if part == "..":
+                if destination == boundary:
+                    return False
+                destination = destination.parent
+            elif part not in ("", "."):
+                destination = destination / part
+                if destination.is_symlink():
+                    return False
+        destination = destination.resolve(strict=True)
+        manifest = destination / "package.json"
+        if not destination.is_dir() or not destination.is_relative_to(boundary):
+            return False
+        if manifest.is_symlink() or not manifest.is_file():
+            return False
+        content = safe_read_text(manifest)
+        if content is None:
+            return False
+        data = json.loads(content)
+        return isinstance(data, dict) and data.get("name") == pkg
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
 def _check_url_risks(
     url_val: str,
     target: str,
@@ -349,6 +391,7 @@ def _check_url_risks(
     findings: list[Finding],
     *,
     pkg_name: str = "",
+    internal_local: bool = False,
 ) -> None:
     """Inspect a dependency or registry URL for credentials, plaintext HTTP, unpinned VCS, or raw tarballs."""
     cred_m = _URL_CRED_RE.search(url_val)
@@ -403,7 +446,7 @@ def _check_url_risks(
                 )
             )
 
-    if url_val.strip().lower().startswith("file:.."):
+    if url_val.strip().lower().startswith("file:..") and not internal_local:
         findings.append(
             make_finding(
                 "DEP011",
@@ -438,6 +481,7 @@ def _audit_package_json(
     text: str,
     findings: list[Finding],
     resolved: list[ResolvedDependency],
+    root: Path | None = None,
 ) -> None:
     try:
         data = json.loads(text)
@@ -486,7 +530,13 @@ def _audit_package_json(
                     )
                 )
 
-            _check_url_risks(spec_s, rel, 1, findings, pkg_name=pkg)
+            _check_url_risks(
+                spec_s, rel, 1, findings, pkg_name=pkg,
+                internal_local=(
+                    spec_s.lower().startswith("file:..")
+                    and _is_internal_parent_package(path, root, spec_s, pkg)
+                ),
+            )
 
             typo = _check_typosquat(pkg, "npm")
             if typo:
@@ -1373,7 +1423,7 @@ def scan_deps(
         first_finding = len(result.findings)
 
         if name == "package.json":
-            _audit_package_json(path, rel, text, result.findings, resolved)
+            _audit_package_json(path, rel, text, result.findings, resolved, root=root)
         elif name in {"package-lock.json", "npm-shrinkwrap.json"}:
             _audit_package_lock(rel, text, result.findings, resolved)
         elif name == ".npmrc":

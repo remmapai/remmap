@@ -30,19 +30,20 @@ Spans with the same trace identifier are combined across the selected files, and
 Traces without an identifier remain separate by file.
 Optional annotations below are read from span attributes, Langfuse metadata, LangSmith extra metadata, or the corresponding attributes of other supported formats.
 
-## Directory-wide timing and failures
+## Timing and failures across files
 
-TRJ002 and TRJ003 calculate thresholds across all traces in the scanned files, including independent traces. A directory finding names one contributing file, even when several files or traces contribute.
-As a result, a finding reported for an individual file can disappear in a directory scan if another contributor has a larger share of execution time. Conversely, failures from several independent traces can together reach the TRJ003 threshold.
-For results specific to one recording, scan that file directly and do not treat the file named by an aggregate finding as the only source.
+TRJ002 and TRJ003 calculate thresholds separately for each independent file and preserve the behavior of traces recorded together in one file.
+Files that contain fragments of the same trace are analyzed together, including when additional shared traces connect those files.
+Findings for independent files do not suppress one another or combine failures from unrelated recordings to reach a threshold.
+The trajectory summary report still includes aggregate timing and failure counts across all scanned files.
 
 ## Rules
 
 | Rule | Detection |
 | --- | --- |
 | TRJ001 | Consecutive successful tool calls under the same parent ran serially and could save at least 1,000 ms if executed in parallel. The estimated savings are the sum of their durations minus the longest duration. |
-| TRJ002 | One tool or model accounts for at least 60% of cumulative exclusive execution time, with at least three calls and at least 5,000 ms. Only the largest contributor is reported. Nested tool and model time is subtracted from its parent. |
-| TRJ003 | At least three failures have the same class and root-cause group. Classes include timeouts, rate limits, schema errors, context limits, authentication, authorization, and connection failures. |
+| TRJ002 | One tool or model accounts for at least 60% of cumulative exclusive execution time, with at least three calls and at least 5,000 ms. Only the largest contributor in each independent recording is reported. Nested tool and model time is subtracted from its parent. |
+| TRJ003 | Within one recording, at least three failures have the same class and root-cause group. Classes include timeouts, rate limits, schema errors, context limits, authentication, authorization, and connection failures. |
 | TRJ004 | A tool error or its output appears in the input of the next model call, or the tool records `error.forwarded: true`, with no recorded handling or fallback. |
 | TRJ005 | A tool or model has at least eight timed calls, and at least two are tail calls. Its nearest-rank p95 is at least 2,000 ms and at least three times its median; tail calls meet the same threshold. |
 | TRJ006 | A failed tool or model call declares an applicable fallback, but the completed portion of the trajectory records neither that fallback nor a later successful call to the same operation. |

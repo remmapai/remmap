@@ -498,8 +498,8 @@ def test_missing_lockfile_is_low_but_invalid_lockfile_remains_critical(tmp_path)
 
 
 @pytest.mark.parametrize("text,severity", [
-    ("A team member \U0001f9d1\u200d\U0001f4a1 is listed here.", Severity.LOW),
-    ("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", Severity.LOW),
+    ("A team member \U0001f9d1\u200d\U0001f4a1 is listed here.", Severity.INFO),
+    ("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", Severity.INFO),
     ("Ordinary text", None),
     ("hidden\u200btext", Severity.CRITICAL),
     ("a\u200db", Severity.CRITICAL),

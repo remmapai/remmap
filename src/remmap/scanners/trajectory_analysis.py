@@ -423,6 +423,28 @@ def analyze(target: str | Path) -> tuple[ScanResult, dict[str, Any]]:
     total_savings = 0.0
     analyzed = 0
 
+    # Files connected by fragments of the same trace form one recording.
+    parent_files: dict[str, str] = {}
+
+    def recording(file: str) -> str:
+        parent_files.setdefault(file, file)
+        while parent_files[file] != file:
+            parent_files[file] = parent_files[parent_files[file]]
+            file = parent_files[file]
+        return file
+
+    for loaded in traces:
+        files = list(dict.fromkeys(str(sp.source_file) for sp in loaded.spans))
+        for file in files:
+            recording(file)
+        for file in files[1:]:
+            left, right = recording(files[0]), recording(file)
+            if left != right:
+                parent_files[right] = left
+
+    timing: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
+    failure_groups: dict[tuple[str, str, str], dict[str, Any]] = {}
+
     def emit(rule: str, sp: TraceSpan, trace_id: str, message: str, metadata: dict[str, Any]) -> None:
         meta = {"trace_id": _label(trace_id), **metadata}
         result.findings.append(make_finding(
@@ -469,8 +491,16 @@ def analyze(target: str | Path) -> tuple[ScanResult, dict[str, Any]]:
                 row["errors"] += 1
             dur = _duration(sp)
             if dur is not None and dur <= limit and str(sp.span_id) not in outlier_ids:
-                row["exclusive_ms"] += _exclusive(children, sp)
+                exclusive = _exclusive(children, sp)
+                row["exclusive_ms"] += exclusive
                 row["durations"].append(dur)
+                group = recording(str(sp.source_file))
+                local = timing[group].setdefault(op, {
+                    "operation": op, "exclusive_ms": 0.0, "calls": 0,
+                    "anchor": sp, "trace": trace.trace_id,
+                })
+                local["exclusive_ms"] += exclusive
+                local["calls"] += 1
 
         # Group consecutive independent tool calls into serial runs.
         runs: list[list[TraceSpan]] = []
@@ -589,6 +619,11 @@ def analyze(target: str | Path) -> tuple[ScanResult, dict[str, Any]]:
                 item["retry_storm_failures"] += 1
             else:
                 item["eligible"].append((sp, trace.trace_id))
+                group = recording(str(sp.source_file))
+                local_failure = failure_groups.setdefault((group, category, digest), {
+                    "class": category, "group": digest, "basis": basis, "eligible": [],
+                })
+                local_failure["eligible"].append((sp, trace.trace_id))
 
         # Precompute the next LLM index and fallback positions to keep traversal bounded.
         next_llm: list[int | None] = [None] * (len(trace.spans) + 1)
@@ -685,21 +720,24 @@ def analyze(target: str | Path) -> tuple[ScanResult, dict[str, Any]]:
             })
 
     total_time = sum(row["exclusive_ms"] for row in operations.values())
-    if total_time > 0:
+    for grouped_operations in timing.values():
+        recording_time = sum(row["exclusive_ms"] for row in grouped_operations.values())
+        if recording_time <= 0:
+            continue
         candidates = [
-            row for row in operations.values()
-            if len(row["durations"]) >= 3 and row["exclusive_ms"] >= 5000
-            and row["exclusive_ms"] / total_time >= 0.60
+            row for row in grouped_operations.values()
+            if row["calls"] >= 3 and row["exclusive_ms"] >= 5000
+            and row["exclusive_ms"] / recording_time >= 0.60
         ]
         if candidates:
             top = max(candidates, key=lambda row: row["exclusive_ms"])
-            share = top["exclusive_ms"] / total_time
+            share = top["exclusive_ms"] / recording_time
             emit("TRJ002", top["anchor"], top["trace"],
-                 f"{top['operation']} accounts for {top['exclusive_ms']:.0f} ms ({share:.0%}) of cumulative tool and model time across {len(top['durations'])} calls.",
+                 f"{top['operation']} accounts for {top['exclusive_ms']:.0f} ms ({share:.0%}) of cumulative tool and model time across {top['calls']} calls.",
                  {"operation": top["operation"], "exclusive_ms": round(top["exclusive_ms"], 2),
-                  "share": round(share, 4), "calls": len(top["durations"])})
+                  "share": round(share, 4), "calls": top["calls"]})
 
-    for item in failures.values():
+    for item in failure_groups.values():
         eligible = item["eligible"]
         if item["class"] == "other" or len(eligible) < 3:
             continue

@@ -246,9 +246,18 @@ def scan_redteam(target: str | Path) -> ScanResult:
                     make_finding(rule_id, target=rel, line=line_no, evidence=line_snippet(text, line_no))
                 )
 
-        um = _HIDDEN_UNICODE_RE.search(text[1:] if text.startswith("\ufeff") else text)
+        start = 1 if text.startswith("\ufeff") else 0
+        um = _HIDDEN_UNICODE_RE.search(text, start)
+        if um and _natural_joiner(text, um.start()):
+            suspicious = next(
+                (candidate for candidate in _HIDDEN_UNICODE_RE.finditer(text, um.end())
+                 if not _natural_joiner(text, candidate.start())),
+                None,
+            )
+            if suspicious is not None:
+                um = suspicious
         if um:
-            offset = um.start() + (1 if text.startswith("\ufeff") else 0)
+            offset = um.start()
             line_no = line_number_for_offset(text, offset)
             codepoint = f"U+{ord(um.group(0)):04X}"
             result.findings.append(
@@ -258,8 +267,10 @@ def scan_redteam(target: str | Path) -> ScanResult:
                     line=line_no,
                     evidence=f"Hidden covert Unicode character {codepoint} at line {line_no}",
                     severity=(
-                        Severity.LOW
-                        if _zwsp_only_in_comments(text) or _only_natural_joiners(text)
+                        Severity.INFO
+                        if _only_natural_joiners(text)
+                        else Severity.LOW
+                        if _zwsp_only_in_comments(text)
                         else None
                     ),
                 )
