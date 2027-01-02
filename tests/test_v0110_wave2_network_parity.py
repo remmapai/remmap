@@ -32,7 +32,7 @@ def test_v0110_version_rule_counts_and_network_module() -> None:
         from remmap import _vendor_tomli as tomllib
     project = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
     assert __version__ == tomllib.loads(project)["project"]["version"]
-    assert len(RULES) == 1057
+    assert len(RULES) == 1061
     assert len(WAVE2_RULES) == 181
 
     for rid, meta in WAVE2_RULES.items():

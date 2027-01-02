@@ -1,0 +1,21 @@
+# Custom agent for a meta-harness
+name: reader
+executor:
+  type: managed
+  config:
+    harness: codex
+    permission_mode: ask
+tools:
+  builtins:
+    - read_file
+    - search_files
+os_env:
+  type: container
+  sandbox:
+    type: linux
+guardrails:
+  policies:
+    risky_actions:
+      default_action: ask
+    budget:
+      max_cost_usd: 5

@@ -354,7 +354,7 @@ def audit_harness_text(path: Path, text: str, rel: str) -> list[Finding]:
     return findings
 
 
-def scan_harness_router(target: str | Path) -> ScanResult:
+def scan_harness_router(target: str | Path, *, include_meta_harness: bool = False) -> ScanResult:
     """Audit agent harness router deployments and unified harness API descriptions."""
     result = ScanResult(subcommand="harness-router", target=str(target), scanners_run=["harness_router"])
     root = Path(target)
@@ -372,6 +372,11 @@ def scan_harness_router(target: str | Path) -> ScanResult:
             continue
         result.files_scanned += 1
         result.findings.extend(audit_harness_text(path, text, rel_target(path, root)))
+    if include_meta_harness:
+        from remmap.scanners.meta_harness import scan_meta_harness
+        count, findings = scan_meta_harness(root)
+        result.files_scanned = max(result.files_scanned, count)
+        result.findings.extend(findings)
     return result
 
 

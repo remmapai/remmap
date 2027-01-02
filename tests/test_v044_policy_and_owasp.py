@@ -15,7 +15,7 @@ def test_full_owasp_agentic_and_mcp_top_10_coverage() -> None:
     mcp = {t for r in RULES.values() for t in r.owasp_mcp}
     assert asi == {f"ASI{i:02d}" for i in range(1, 11)}
     assert mcp == {f"MCP{i:02d}" for i in range(1, 11)}
-    assert len(RULES) == 1057
+    assert len(RULES) == 1061
 
 
 def test_mcp017_ephemeral_tunnel_positive_and_negative(tmp_path: Path) -> None:

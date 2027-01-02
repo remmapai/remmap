@@ -175,7 +175,7 @@ MODULES: dict[str, RemMapModule] = {
     ),
     "harness-router": RemMapModule(
         name="harness-router",
-        description="Opt-in checks for agent harness routers and unified harness APIs: unauthenticated harness or session APIs, unsafe file uploads or workspace access, weak session isolation, provider API keys passed through from clients, and non-loopback network binds (HRS001-HRS005). The gateway scanner and full scans also run these checks.",
+        description="Opt-in checks for agent harness routers and unified harness APIs: unauthenticated harness or session APIs, unsafe file uploads or workspace access, weak session isolation, provider API keys passed through from clients, and non-loopback network binds (HRS001-HRS005). When this module is selected, it also checks meta-harness session sharing, policies, custom agent tools, and sandboxing (HRS006-HRS009). The gateway scanner and full scans also run HRS001-HRS005.",
         scanners=("harness_router",),
         category="AI Security",
     ),

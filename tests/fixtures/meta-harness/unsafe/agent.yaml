@@ -1,0 +1,14 @@
+# Custom agent for a meta-harness
+name: reader
+executor:
+  type: managed
+  config:
+    harness: codex
+    permission_mode: ask
+tools:
+  builtins:
+    - "*"
+os_env:
+  type: container
+  sandbox:
+    type: none

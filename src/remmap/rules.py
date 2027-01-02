@@ -3785,7 +3785,7 @@ RULES["GWY009"] = RuleMetadata(
     owasp_agentic=("ASI03",),
 )
 
-# Agent harness router and unified harness API checks (HRS001-HRS005)
+# Agent harness router and unified harness API checks (HRS001-HRS009)
 for _hrs in (
     RuleMetadata(
         rule_id="HRS001",
@@ -3835,6 +3835,46 @@ for _hrs in (
         severity=Severity.MEDIUM,
         remediation="Bind the router to loopback or a private interface, publish container ports on 127.0.0.1, and place remote access behind TLS and authentication.",
         cwe=("CWE-668",),
+        owasp_agentic=("ASI03",),
+    ),
+    RuleMetadata(
+        rule_id="HRS006",
+        scanner="harness_router",
+        title="Unrestricted Session Sharing or Remote Co-Drive in Meta-Harness",
+        description="A meta-harness enables session sharing or remote co-drive without authentication, or publishes shared sessions beyond localhost.",
+        severity=Severity.HIGH,
+        remediation="Require authentication for every shared session, restrict sharing to named users, and bind the service to localhost unless remote access is required and protected.",
+        cwe=("CWE-306",),
+        owasp_agentic=("ASI03",),
+    ),
+    RuleMetadata(
+        rule_id="HRS007",
+        scanner="harness_router",
+        title="Missing or Permissive Meta-Harness Policy",
+        description="A meta-harness deployment or custom agent has no policy, or its policy skips approval for risky actions, allows unlimited spending, or allows all tools.",
+        severity=Severity.MEDIUM,
+        remediation="Attach a policy that requires approval for risky actions, sets a spending cap, and limits the tools each agent can use.",
+        cwe=("CWE-693",),
+        owasp_agentic=("ASI03",),
+    ),
+    RuleMetadata(
+        rule_id="HRS008",
+        scanner="harness_router",
+        title="Custom Harness Agent Grants Broad Tools or Shell",
+        description="A YAML custom agent definition grants wildcard tools or shell access to a coding-agent harness.",
+        severity=Severity.MEDIUM,
+        remediation="Grant only the named tools the agent needs and require approval and a sandbox for any shell access.",
+        cwe=("CWE-250",),
+        owasp_agentic=("ASI03",),
+    ),
+    RuleMetadata(
+        rule_id="HRS009",
+        scanner="harness_router",
+        title="Meta-Harness Agent Sandbox Disabled",
+        description="A meta-harness agent has sandboxing disabled or runs directly on the host.",
+        severity=Severity.MEDIUM,
+        remediation="Run agent actions in an isolated container or managed sandbox with limited filesystem and network access.",
+        cwe=("CWE-693",),
         owasp_agentic=("ASI03",),
     ),
 ):

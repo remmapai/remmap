@@ -25,7 +25,7 @@ def _ids(findings) -> set[str]:
 def test_rule_count_includes_hook_rule():
     assert "HOK001" in RULES
     assert RULES["HOK001"].scanner == "hooks"
-    assert len(RULES) == 1057
+    assert len(RULES) == 1061
     for dropped in (
         "OPT-MCP-004",
         "OPT-PROMPT-004",

@@ -397,13 +397,21 @@ def scan_auto(target: str | Path, *, allowed_scanners: set[str] | None = None) -
         combined.files_scanned += improvement_res.files_scanned
         combined.errors.extend(improvement_res.errors)
         combined.findings.extend(improvement_res.findings)
-    if allowed_scanners is not None and "harness_router" in allowed_scanners and "harness_router" not in combined.scanners_run:
-        from remmap.scanners.harness_router import scan_harness_router
-        harness_res = scan_harness_router(root)
-        combined.scanners_run.append("harness_router")
-        combined.files_scanned += harness_res.files_scanned
-        combined.errors.extend(harness_res.errors)
-        combined.findings.extend(harness_res.findings)
+    if allowed_scanners is not None and "harness_router" in allowed_scanners:
+        if "harness_router" not in combined.scanners_run:
+            from remmap.scanners.harness_router import scan_harness_router
+            harness_res = scan_harness_router(root, include_meta_harness=True)
+            combined.scanners_run.append("harness_router")
+            combined.files_scanned += harness_res.files_scanned
+            combined.errors.extend(harness_res.errors)
+            combined.findings.extend(harness_res.findings)
+        else:
+            from remmap.scanners.meta_harness import scan_meta_harness
+            try:
+                _, meta_findings = scan_meta_harness(root)
+                combined.findings.extend(meta_findings)
+            except Exception as exc:
+                combined.errors.append(f"meta-harness checks failed: {exc}")
     if allowed_scanners is not None and "behavior_baseline" in allowed_scanners:
         from remmap.scanners.behavior_baseline import scan_behavior_baseline
         behavior_res = scan_behavior_baseline(root)

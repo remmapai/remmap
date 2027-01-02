@@ -77,7 +77,7 @@ Step-by-step guide: [Set up remmap in a repository](https://remmap.com/guides/se
 
 | Command | Scope | Rules |
 | :--- | :--- | :--- |
-| `remmap scan <path>` | Auto-detect and run all applicable security scanners in one pass | Default scan: 975 rules across 11 modules; 1,057 built-in rules across 28 modules including opt-in modules |
+| `remmap scan <path>` | Auto-detect and run all applicable security scanners in one pass | Default scan: 975 rules across 11 modules; 1,061 built-in rules across 28 modules including opt-in modules |
 | `remmap snowflake <path>` | Snowflake SQL/DDL, Terraform, Cortex, Managed MCP, RSS & `ACCOUNT_USAGE` posture | `SNW001`–`SNW028` (28) |
 | `remmap mcp <path>` | MCP configs, OAuth/PKCE, Origin/CORS, SSRF, tool poisoning & rug-pull checks | `MCP001`–`MCP016` (16, incl. Code-Mode) |
 | `remmap skill <path>` | `SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `.cursorrules` prompt-injection & exfil | `SKL001`–`SKL010` (10) |
