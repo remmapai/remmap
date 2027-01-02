@@ -1,0 +1,25 @@
+{
+  "agent_handoff": {
+    "from_agent": "planner",
+    "to_agent": "worker",
+    "task": "prepare report"
+  },
+  "agent_delegation": {
+    "require_signature": true,
+    "verify_signatures": false,
+    "shared_secret": "lantern-quartz-8274",
+    "allowed_algorithms": [
+      "none"
+    ],
+    "require_nonce": true
+  },
+  "agent_audit_log": {
+    "append_only": true,
+    "hash_chain": false
+  },
+  "shared_agent_memory": {
+    "writable_by": [
+      "*"
+    ]
+  }
+}

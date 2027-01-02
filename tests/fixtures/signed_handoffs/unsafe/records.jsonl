@@ -1,0 +1,2 @@
+{"type": "shared_agent_task", "task_id": "task-1", "status": "ready"}
+{"type": "agent_ledger_entry", "event": "handoff received"}

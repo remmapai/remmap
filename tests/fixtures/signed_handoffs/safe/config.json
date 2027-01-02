@@ -1,0 +1,30 @@
+{
+  "agent_handoff": {
+    "from_agent": "planner",
+    "to_agent": "worker",
+    "task": "prepare report",
+    "signature": "sample-signature",
+    "alg": "EdDSA",
+    "nonce": "handoff-001",
+    "expires_at": "2030-01-01T00:05:00Z"
+  },
+  "agent_delegation": {
+    "require_signature": true,
+    "verify_signatures": true,
+    "shared_secret": "env:HANDOFF_SIGNING_KEY",
+    "allowed_algorithms": [
+      "HS256"
+    ],
+    "require_nonce": true
+  },
+  "agent_audit_log": {
+    "append_only": true,
+    "hash_chain": true
+  },
+  "shared_agent_memory": {
+    "writable_by": [
+      "planner",
+      "worker"
+    ]
+  }
+}

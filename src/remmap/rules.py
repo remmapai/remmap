@@ -3542,4 +3542,52 @@ _register(
     ),
 )
 
+_register(
+    RuleMetadata(
+        rule_id='HND001',
+        scanner='signed_handoffs',
+        title='Agent Handoff or Shared Task Missing Signature',
+        description='An agent handoff, delegation, or shared task record lacks a signature or keyed integrity field.',
+        severity=Severity.HIGH,
+        remediation='Sign the complete message or record with a digital signature or an HMAC, and require the receiver to verify it.',
+        cwe=('CWE-345',),
+    ),
+    RuleMetadata(
+        rule_id='HND002',
+        scanner='signed_handoffs',
+        title='Unverified or Insecure Agent Handoff Signature',
+        description='An agent handoff accepts unverified signatures, permits an insecure algorithm, or uses a hardcoded signing secret.',
+        severity=Severity.HIGH,
+        remediation='Require verification with an allowlist of secure algorithms and load signing keys from an environment variable or secret manager.',
+        cwe=('CWE-347',),
+    ),
+    RuleMetadata(
+        rule_id='HND003',
+        scanner='signed_handoffs',
+        title='Agent Handoff Missing Replay Protection',
+        description='An agent handoff, delegation, or shared task record lacks replay protection.',
+        severity=Severity.MEDIUM,
+        remediation='Include a unique nonce or sequence number and an expiration time in the signed content, store seen nonces, and reject expired or repeated messages.',
+        cwe=('CWE-294',),
+    ),
+    RuleMetadata(
+        rule_id='HND004',
+        scanner='signed_handoffs',
+        title='Agent Audit Log or Ledger Without Hash Chaining',
+        description='An agent audit log or ledger does not link records into a hash chain, or permits changes without one.',
+        severity=Severity.MEDIUM,
+        remediation='Append records with a sequence number, the previous record hash, and a hash of the current record; keep a trusted final hash separately or authenticate the chain with an HMAC.',
+        cwe=('CWE-778',),
+    ),
+    RuleMetadata(
+        rule_id='HND005',
+        scanner='signed_handoffs',
+        title='Agent Memory or Handoff Store Writable by Any Agent',
+        description='An agent memory or handoff store explicitly grants write access to any agent or to everyone.',
+        severity=Severity.HIGH,
+        remediation='Restrict writes to named agents and use owner-only file permissions.',
+        cwe=('CWE-732',),
+    ),
+)
+
 enrich_compliance_metadata(RULES)

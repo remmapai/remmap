@@ -149,13 +149,19 @@ MODULES: dict[str, RemMapModule] = {
         scanners=("semantic_cache",),
         category="AI Optimization",
     ),
+    "signed-handoffs": RemMapModule(
+        name="signed-handoffs",
+        description="Opt-in offline checks for signed agent handoffs and tamper-evident records (HND001-HND005).",
+        scanners=("signed_handoffs",),
+        category="AI Security",
+    ),
 }
 
 PROFILES: dict[str, tuple[str, ...]] = {
     "agent": ("ai-security", "finops", "redteam"),
     "enterprise": ("ai-security", "infra", "supply-chain", "deps", "secrets", "compliance", "network"),
     "network": ("network", "infra"),
-    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents", "mcp-lock", "provenance", "semantic-cache"}),
+    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents", "mcp-lock", "provenance", "semantic-cache", "signed-handoffs"}),
 }
 
 

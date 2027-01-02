@@ -338,6 +338,13 @@ Run `remmap scan . --modules semantic-cache --fail-on none` to find near-duplica
 See [semantic caching checks](docs/SEMANTIC-CACHE.md) for supported configurations and trace formats.
 This module is excluded from default scans and preset profiles.
 
+### Signed handoffs and tamper-evident records
+
+Run `remmap scan . --modules signed-handoffs --fail-on none` to audit agent handoffs, shared tasks, audit logs, and shared memory offline.
+Use `remmap handoff verify records.jsonl` to verify a hash-chained record file created with `remmap handoff create`.
+See [signed handoff checks](docs/SIGNED-HANDOFFS.md) for supported inputs and the record format.
+These checks are excluded from default scans and preset profiles.
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

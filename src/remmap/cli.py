@@ -371,7 +371,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--checklist", default=None, help="Print a read-only first-responder checklist (list, linux, macos, windows, cloud, ai-agent).")
         _add_common_flags(p)
         if name == "scan":
-            p.add_argument("--modules", default=None, help="Comma-separated modules to enable (see: remmap modules). Opt-in browser-agents checks browser and computer-use agents (BRW001-BRW005). Opt-in provenance checks MCP server, skill, and plugin sources (PRO001-PRO005). Opt-in semantic-cache finds similar LLM requests in traces and checks LLM response caches (SMC001-SMC006).")
+            p.add_argument("--modules", default=None, help="Comma-separated modules to enable (see: remmap modules). Opt-in browser-agents checks browser and computer-use agents (BRW001-BRW005). Opt-in provenance checks MCP server, skill, and plugin sources (PRO001-PRO005). Opt-in semantic-cache finds similar LLM requests in traces and checks LLM response caches (SMC001-SMC006). Opt-in signed-handoffs checks agent handoffs and tamper-evident records (HND001-HND005).")
             p.add_argument("--only", default=None, help="Comma-separated scanner or module names to run exclusively (e.g. --only optimization).")
             p.add_argument("--disable-modules", default=None, help="Comma-separated modules to disable.")
             p.add_argument(
@@ -656,7 +656,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         help="List available RemMap flagship modules, rule counts, and preset profiles.",
         description="List available RemMap flagship modules, rule counts, and preset profiles.",
-        epilog="Opt-in browser and computer-use checks: remmap scan . --modules browser-agents\nOpt-in extension provenance checks: remmap scan . --modules provenance\nOpt-in semantic caching checks: remmap scan . --modules semantic-cache",
+        epilog="Opt-in browser and computer-use checks: remmap scan . --modules browser-agents\nOpt-in extension provenance checks: remmap scan . --modules provenance\nOpt-in semantic caching checks: remmap scan . --modules semantic-cache\nOpt-in signed handoff checks: remmap scan . --modules signed-handoffs",
     )
     p_mods.add_argument("-f", "--format", choices=("text", "json"), default="text")
 
@@ -838,6 +838,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_explain.add_argument("-o", "--output", default=None, help="Write output to a file path instead of stdout.")
     p_explain.add_argument("--rules-file", default=None, help="Optional .remmap-rules.toml to look up custom rule IDs.")
 
+    from remmap.handoff_chain import add_parser as add_handoff_parser
+
+    add_handoff_parser(sub)
+
     return parser
 
 
@@ -985,6 +989,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_lock_command(raw_args[2:])
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.subcommand == "handoff":
+        from remmap.handoff_chain import run as run_handoff
+
+        return run_handoff(args)
 
     if args.subcommand == "redteam":
         from remmap.redteam_scenarios import is_scenario_command, run_scenario_command
