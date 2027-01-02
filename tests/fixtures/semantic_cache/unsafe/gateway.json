@@ -1,0 +1,9 @@
+{
+  "semantic_cache": {
+    "key_fields": [
+      "prompt"
+    ],
+    "cache_secrets": true,
+    "cache_side_effects": true
+  }
+}

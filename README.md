@@ -332,6 +332,12 @@ Run `remmap scan . --modules provenance --fail-on none` to audit the sources of 
 See [provenance checks](docs/PROVENANCE.md) for supported configurations and integrity metadata.
 This module is excluded from default scans and preset profiles.
 
+### Semantic caching opportunities and cache-key hygiene
+
+Run `remmap scan . --modules semantic-cache --fail-on none` to find near-duplicate LLM requests in recorded traces and audit LLM response caches offline.
+See [semantic caching checks](docs/SEMANTIC-CACHE.md) for supported configurations and trace formats.
+This module is excluded from default scans and preset profiles.
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

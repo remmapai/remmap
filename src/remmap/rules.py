@@ -3486,4 +3486,60 @@ _register(
     ),
 )
 
+_register(
+    RuleMetadata(
+        rule_id='SMC001',
+        scanner='semantic_cache',
+        title='Near-Duplicate LLM Requests Suitable for Semantic Caching',
+        description='Recorded successful LLM calls contain similar but nonidentical requests within the same model, conversation, and security context.',
+        severity=Severity.INFO,
+        remediation='Consider a semantic cache partitioned by model, system prompt, tools, tenant, and user, with a conservative similarity threshold and expiration.',
+    ),
+    RuleMetadata(
+        rule_id='SMC002',
+        scanner='semantic_cache',
+        title='Missing or Unsafe Semantic Cache Similarity Threshold',
+        description='A semantic LLM cache does not declare a similarity threshold or declares a threshold that can return responses for unrelated or materially different requests.',
+        severity=Severity.MEDIUM,
+        remediation='Declare a similarity threshold of at least 0.85 and at most 1.0, or a distance threshold no greater than 0.15, and validate it against representative requests.',
+        cwe=('CWE-1188',),
+    ),
+    RuleMetadata(
+        rule_id='SMC003',
+        scanner='semantic_cache',
+        title='LLM Cache Key Missing Context or Isolation Scope',
+        description="An LLM response cache key omits the model, system prompt, tool set, tenant, or user, which can mix incompatible responses or expose one user's response to another.",
+        severity=Severity.HIGH,
+        remediation='Include the model, system prompt, tool set, tenant, and user or authorization scope in every cache key. Omit tenant and user isolation only for explicitly public content.',
+        cwe=('CWE-524',),
+    ),
+    RuleMetadata(
+        rule_id='SMC004',
+        scanner='semantic_cache',
+        title='LLM Response Cache Without Expiration or Invalidation',
+        description='An LLM response cache has no finite expiration time or invalidation policy, allowing stale responses to persist.',
+        severity=Severity.MEDIUM,
+        remediation='Set a finite positive TTL or invalidate cached responses when the underlying data, prompts, models, or permissions change.',
+        cwe=('CWE-1188',),
+    ),
+    RuleMetadata(
+        rule_id='SMC005',
+        scanner='semantic_cache',
+        title='Secrets Stored in LLM Response Cache',
+        description='An LLM response cache stores or serves a response containing a credential or secret, or explicitly disables secret filtering.',
+        severity=Severity.HIGH,
+        remediation='Redact credentials before caching and do not store responses that contain secrets. Remove any existing entries that contain sensitive data.',
+        cwe=('CWE-532',),
+    ),
+    RuleMetadata(
+        rule_id='SMC006',
+        scanner='semantic_cache',
+        title='Tool Side Effects Stored in LLM Response Cache',
+        description='An LLM response cache stores or serves tool actions with side effects, or is configured to cache such actions.',
+        severity=Severity.HIGH,
+        remediation='Bypass response caching for tool calls and actions that send, create, update, delete, or otherwise change external state.',
+        cwe=('CWE-524',),
+    ),
+)
+
 enrich_compliance_metadata(RULES)

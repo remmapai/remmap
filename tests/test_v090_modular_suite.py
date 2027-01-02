@@ -21,7 +21,7 @@ from remmap.site_deep import scan_site_deep
 
 
 def test_modular_registry_and_profiles() -> None:
-    assert len(RULES) == 1021
+    assert len(RULES) == 1027
     summary = list_modules_summary()
     names = {m["name"] for m in summary}
     assert {"ai-security", "finops", "redteam", "compliance", "infra", "network", "supply-chain", "secrets", "runtime"}.issubset(names)
@@ -190,5 +190,5 @@ def test_terraform_and_helm_fixers(tmp_path: Path) -> None:
 
 def test_mcp_new_tools_and_cli_modules() -> None:
     out, is_err = _dispatch_tool("list_modules", {})
-    assert not is_err and len(out["modules"]) == 21
+    assert not is_err and len(out["modules"]) == 22
     assert cli_main(["modules", "--format", "json"]) == 0

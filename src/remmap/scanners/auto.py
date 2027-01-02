@@ -353,6 +353,13 @@ def scan_auto(target: str | Path, *, allowed_scanners: set[str] | None = None) -
         combined.files_scanned += provenance_res.files_scanned
         combined.errors.extend(provenance_res.errors)
         combined.findings.extend(provenance_res.findings)
+    if allowed_scanners is not None and "semantic_cache" in allowed_scanners:
+        from remmap.scanners.semantic_cache import scan_semantic_cache
+        semantic_cache_res = scan_semantic_cache(root)
+        combined.scanners_run.append("semantic_cache")
+        combined.files_scanned += semantic_cache_res.files_scanned
+        combined.errors.extend(semantic_cache_res.errors)
+        combined.findings.extend(semantic_cache_res.findings)
     from remmap.scanners.agent_runtime_checks import append_agent_runtime_checks
     for runtime_module in ("a2a", "gateway"):
         if runtime_module not in needed and (allowed_scanners is None or runtime_module in allowed_scanners):

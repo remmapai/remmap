@@ -143,13 +143,19 @@ MODULES: dict[str, RemMapModule] = {
         scanners=("provenance",),
         category="AI Security",
     ),
+    "semantic-cache": RemMapModule(
+        name="semantic-cache",
+        description="Opt-in offline semantic caching opportunities and LLM cache-key hygiene (SMC001-SMC006).",
+        scanners=("semantic_cache",),
+        category="AI Optimization",
+    ),
 }
 
 PROFILES: dict[str, tuple[str, ...]] = {
     "agent": ("ai-security", "finops", "redteam"),
     "enterprise": ("ai-security", "infra", "supply-chain", "deps", "secrets", "compliance", "network"),
     "network": ("network", "infra"),
-    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents", "mcp-lock", "provenance"}),
+    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents", "mcp-lock", "provenance", "semantic-cache"}),
 }
 
 

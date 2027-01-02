@@ -1,0 +1,2 @@
+{"type": "llm_call", "model": "model-a", "system_prompt": "Answer support questions.", "tenant_id": "tenant-a", "user_id": "user-a", "prompt": "How do I reset my account password?", "response": "Open the account settings.", "usage": {"total_tokens": 100}}
+{"type": "llm_call", "model": "model-a", "system_prompt": "Answer support questions.", "tenant_id": "tenant-a", "user_id": "user-a", "prompt": "Please explain how to reset my account password.", "response": "Open the account settings.", "usage": {"total_tokens": 100}}

@@ -1,0 +1,16 @@
+{
+  "semantic_cache": {
+    "similarity_threshold": 0.95,
+    "key_fields": [
+      "prompt",
+      "model",
+      "system_prompt",
+      "tools",
+      "tenant_id",
+      "user_id"
+    ],
+    "ttl": 900,
+    "redact_secrets": true,
+    "exclude_side_effects": true
+  }
+}

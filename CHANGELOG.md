@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Semantic caching opportunities and cache-key hygiene (SMC001-SMC006)**: opt-in `semantic-cache` module analyzes recorded LLM traces, configuration, and Python code offline to find near-duplicate requests and audit cache thresholds, key isolation, expiration, and sensitive cached responses. Enable with `remmap scan . --modules semantic-cache`. See [docs/SEMANTIC-CACHE.md](docs/SEMANTIC-CACHE.md).
 - **MCP server, skill, and plugin provenance (PRO001-PRO005)**: opt-in provenance module checks extension sources offline for mutable versions, missing integrity references, look-alike names, unexpected download locations, and conflicts with the MCP tool lockfile. Enable with `remmap scan . --modules provenance`. See [docs/PROVENANCE.md](docs/PROVENANCE.md).
 - **MCP tool-definition lockfile**: opt-in `remmap mcp lock` writes a committed lockfile of approved MCP tool definitions, and `remmap mcp lock --check` reports added, removed, and changed tools. The opt-in `mcp-lock` scan module reports the same drift with MMON003, MMON004, and MMON007. See [docs/MCP-LOCKFILE.md](docs/MCP-LOCKFILE.md).
 - **Browser and computer-use agent checks (BRW001-BRW005)**: opt-in `browser-agents` module checks Python code and JSON, JSONC, YAML, and TOML configuration for unrestricted navigation, unconfirmed downloads and file writes, exposure of browser session data, unbounded page content, and unattended control. Enable with `remmap scan . --modules browser-agents`. See [docs/BROWSER-AGENTS.md](docs/BROWSER-AGENTS.md).
