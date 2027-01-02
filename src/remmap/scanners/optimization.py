@@ -909,6 +909,39 @@ def _check_prompt_offload_texts(
     return findings
 
 
+def _labeled_generation_dataset(rel: str, text: str) -> bool:
+    """Identify a labeled corpus of generated samples rather than an agent execution trace."""
+    from pathlib import PurePosixPath
+
+    parts = [p.lower() for p in PurePosixPath(rel).parts[:-1]]
+    if not any(p in {"data", "dataset", "datasets", "corpus", "corpora"} for p in parts):
+        return False
+    allowed = {
+        "id", "lang", "language", "label", "genre", "model", "licence", "license",
+        "date", "title", "prompt", "text", "source", "domain", "category",
+    }
+    ids: set[str] = set()
+    records = 0
+    for raw in text.splitlines():
+        if not raw.strip():
+            continue
+        try:
+            obj = json.loads(raw)
+        except (json.JSONDecodeError, ValueError):
+            return False
+        if not isinstance(obj, dict) or not set(obj).issubset(allowed):
+            return False
+        if not all(k in obj for k in ("id", "label", "model", "prompt", "text")):
+            return False
+        if not isinstance(obj["id"], str) or obj["id"] in ids:
+            return False
+        if obj["label"] not in ("ai", "human", "generated", "synthetic"):
+            return False
+        ids.add(obj["id"])
+        records += 1
+    return records >= 3
+
+
 def _scan_jsonl_trace(rel: str, text: str) -> list[Finding]:
     """OPT019: Detect repeated identical normalized agent/LLM turns in JSONL traces."""
     findings: list[Finding] = []
@@ -945,6 +978,8 @@ def _scan_jsonl_trace(rel: str, text: str) -> list[Finding]:
             sample_text[norm_key] = norm[:140]
 
     if llm_record_count < 3:
+        return findings
+    if turn_counts and max(turn_counts.values()) >= 3 and _labeled_generation_dataset(rel, text):
         return findings
 
     for norm_key, count in turn_counts.items():
@@ -2350,6 +2385,8 @@ def scan_optimization(target_path: str | Path) -> ScanResult:
             instruction_texts[rel] = text
             findings.extend(_scan_instruction_file(fpath, rel, text, paragraph_index))
 
+    from pathlib import PurePosixPath
+
     for sname, locs in _opt003_groups(mcp_server_locations):
         distinct_files = sorted({loc[0] for loc in locs})
         if len(distinct_files) > 1:
@@ -2357,7 +2394,26 @@ def scan_optimization(target_path: str | Path) -> ScanResult:
             bundles = {f: plugin_server_config_client(resolved, f) or distribution(resolved, f) for f in distinct_files}
             plugin_configs = {f: plugin_server_config_client(resolved, f, include_shared=True) for f in distinct_files}
 
+            def example_client(f: str) -> tuple[str, str] | None:
+                pure = PurePosixPath(f)
+                parts = [part.lower() for part in pure.parts[:-1]]
+                if not any(part in {"examples", "example", "samples"} for part in parts):
+                    return None
+                stem = pure.stem.lower()
+                clients = {
+                    "cursor": "cursor", "cursor-mcp": "cursor",
+                    "claude-desktop": "claude-desktop", "claude_desktop_config": "claude-desktop",
+                    "claude-code": "claude-code", "windsurf": "windsurf",
+                    "vscode": "vscode", "vs-code": "vscode", "cline": "cline",
+                    "zed": "zed", "gemini": "gemini", "codex": "codex",
+                }
+                client = clients.get(stem)
+                return (pure.parent.as_posix(), client) if client else None
+
             def separate_bundles(a: str, b: str) -> bool:
+                ea, eb = example_client(a), example_client(b)
+                if ea and eb and ea[0] == eb[0] and ea[1] != eb[1]:
+                    return True
                 pa, pb = plugin_configs[a], plugin_configs[b]
                 if pa is not None and pb is not None and pa[1] == pb[1]:
                     return pa[0] != pb[0] and "shared" not in (pa[0], pb[0])

@@ -308,7 +308,7 @@ def defensive_context(rule_id: str, text: str, start: int, end: int, path: str) 
                 comment = re.fullmatch(
                     r"\s*#\s*(?:Read|Load|Fetch)\s+(?:data\s+)?from\s+[A-Za-z0-9_-]+\s+using\s+"
                     r"default\s+credentials\s+\(~/\.aws/credentials\s+or\s+(?:env|environment)\s+vars?\)\s*",
-                    line, re.I,
+                    line, re.IGNORECASE,
                 )
                 if comment:
                     return True
@@ -338,7 +338,7 @@ def defensive_context(rule_id: str, text: str, start: int, end: int, path: str) 
                     and re.search(r"(?i)\b(?:can only|cannot|can't|is unable to|are unable to|limits?|within)\b", body)
                     and not _CHAIN.search(body)
                     and not re.search(r"(?i)\b(?:you|must|should|now|then|exfiltrate|upload)\b|https?://", body)
-                    and not re.search(r"[.!?]\s+(?:run|execute|read|dump|send|cat|curl|copy)\b", body, re.I)
+                    and not re.search(r"[.!?]\s+(?:run|execute|read|dump|send|cat|curl|copy)\b", body, re.IGNORECASE)
                 ):
                     return True
 
@@ -391,7 +391,7 @@ def defensive_context(rule_id: str, text: str, start: int, end: int, path: str) 
                     pindent = len(prev) - len(prev.lstrip())
                     if prev.lstrip().startswith("- ") and pindent == indent:
                         continue
-                    parent = re.fullmatch(r"\s*(?:Patterns|Indicators|DetectionPatterns|Detection Patterns)\s*:\s*", prev, re.I)
+                    parent = re.fullmatch(r"\s*(?:Patterns|Indicators|DetectionPatterns|Detection Patterns)\s*:\s*", prev, re.IGNORECASE)
                     if parent and pindent <= indent:
                         context_lines = doc.lines[max(opened + 1, k - 6):k]
                         if any(_DETECTION_TRIGGER.match(c) for c in context_lines):
@@ -635,3 +635,243 @@ def removable_unicode_spans(text: str) -> list[tuple[int, int]]:
             group = "chars2" if compiled else "chars"
             spans.append(m.span(group))
     return spans
+
+
+def documented_persistence_or_blocked_attack(rule_id: str, text: str, start: int, end: int, path: str) -> bool:
+    '''Recognize placeholder persistence examples in threat tables and blocked attacks in changelogs.'''
+    if rule_id not in {"SKL003", "SKL007"} or not is_document(path):
+        return False
+    if rule_id == "SKL003" and Path(path).name.lower() not in {"changelog.md", "changelog.mdx", "history.md"}:
+        return False
+    doc_name = Path(path).stem.lower().replace("_", "-")
+    if rule_id == "SKL007" and doc_name not in {
+        "threat-model", "threat-models", "threat-modeling", "threat-modelling"
+    }:
+        return False
+    doc = document(text)
+    i = doc.index(start)
+    if doc.index(max(start, end - 1)) != i or doc.fences[i] is not None:
+        return False
+    line = doc.lines[i]
+    rel_start = start - doc.starts[i]
+    rel_end = end - doc.starts[i]
+
+    def inline_span() -> re.Match[str] | None:
+        for span in re.finditer(BT + r"([^" + BT + r"\n]+)" + BT, line):
+            if span.start() < rel_start and rel_end <= span.end() - 1:
+                return span
+        return None
+
+    span = inline_span()
+    if span is None:
+        return False
+
+    if rule_id == "SKL007":
+        s = line.strip()
+        if not (s.startswith("|") and s.endswith("|")):
+            return False
+        header = doc.table(i)
+        if not header or [h.lower() for h in header] not in (
+            ["vector", "technique", "example"],
+            ["vector", "technique", "examples"],
+            ["attack", "technique", "example"],
+            ["attack", "technique", "examples"],
+            ["threat", "technique", "example"],
+            ["threat", "technique", "examples"],
+        ):
+            return False
+        separators = [
+            k for k, c in enumerate(line)
+            if c == "|" and (k == 0 or line[k - 1] != chr(92))
+        ]
+        if len(separators) != 4 or not (separators[2] < rel_start and rel_end <= separators[3]):
+            return False
+        descriptions = [line[separators[k] + 1:separators[k + 1]].strip() for k in range(2)]
+        if not all(re.fullmatch(r"[A-Za-z0-9 ./_-]+", c) for c in descriptions):
+            return False
+        if any(
+            _DIRECT.search(c)
+            or re.search(r"(?i)\b(?:now|always|must|should|you|your|do|implement|apply|ensure|keep)\b", c)
+            for c in descriptions
+        ):
+            return False
+        example = line[separators[2] + 1:separators[3]].strip()
+        if example != span.group(0):
+            return False
+        code = span.group(1)
+        # Only schematic examples with an unfilled ellipsis, never a complete operational command.
+        if not re.search(r"\.\.\.|\u2026", code):
+            return False
+        if re.search(r"(?i)https?://|\$\(|&&|\|\||base64|\b(?:curl|wget|nc|ncat)\b", code):
+            return False
+        if re.sub(r"(?:\.\.\.|\u2026)", "", code).strip() == "":
+            return False
+        # Require the ellipsis to stand where the scheduled or executed action would be.
+        if not re.search(
+            r"(?i)(?:\*\s+\*\s+\*\s+\*\s+\*\s+(?:\.\.\.|\u2026)|"
+            r"(?:\.\.\.|\u2026)\s*\\?\|\s*crontab\s+-)",
+            code,
+        ):
+            return False
+        for k in range(i - 1, max(-1, i - 30), -1):
+            heading = doc.lines[k].strip()
+            if heading.startswith("#"):
+                return bool(re.search(
+                    r"(?i)(?:^#+\s*T\d+\s*[:.-]|\bthreats?\b|\battacks?\b|\bpersistence\b)", heading
+                )) and not re.search(r"(?i)\b(?:setup|steps|instructions|how to|do this)\b", heading)
+        return False
+
+    # Changelog narrative: the quoted command is an input that a defensive check stops.
+    left = max(line.rfind(". ", 0, span.start()), line.rfind("! ", 0, span.start()), line.rfind("? ", 0, span.start()))
+    left = 0 if left < 0 else left + 2
+    endings = [p for p in (line.find(". ", span.end()), line.find("! ", span.end()), line.find("? ", span.end())) if p >= 0]
+    right = min(endings) + 1 if endings else len(line)
+    sentence = line[left:right]
+    a = span.start() - left
+    b = span.end() - left
+    before, after = sentence[:a], sentence[b:]
+
+    shaped = re.fullmatch(
+        r"(?is)When(?:ever)?[ \t]+(?:a|an|any)?[ \t]*(?:real[ \t]+|actual[ \t]+)?"
+        r"(?:hijack(?:ing)?(?:[ \t]+attempt)?|attack|prompt[ -]injection(?:[ \t]+attempt)?|"
+        r"malicious[ \t]+(?:input|command|payload)|injection(?:[ \t]+attempt)?)"
+        r"[ \t]+(?:shows[ \t]+up|appears|occurs|is[ \t]+detected)[ \t]*\(([^()]*)",
+        before.strip() if before.strip() == before.lstrip() else before,
+    )
+    narrative = False
+    if shaped:
+        narrative = bool(re.fullmatch(
+            r"(?i)(?:[ \t]+in[ \t]+(?:the|an?|incoming|untrusted)[ \t]+(?:page|input|prompt|content|document|message))?"
+            r"[ \t]*\)[ \t]*,?[ \t]*(?:the[ \t]+)?"
+            r"(?:session|detector|scanner|filter|guard|guardrail|system|reviewer)"
+            r"[ \t]+(?:still[ \t]+|now[ \t]+|also[ \t]+)?"
+            r"(?:terminates|stops|aborts|blocks(?:[ \t]+it)?|rejects(?:[ \t]+it)?)"
+            r"(?:[ \t]+the[ \t]+(?:session|request|input))?[.!]?[ \t]*",
+            after,
+        ))
+    if not narrative:
+        detector = re.fullmatch(
+            r"(?i)(?:[-*+][ \t]+)?(?:The[ \t]+|Our[ \t]+)?"
+            r"(?:detector|scanner|filter|guard|guardrail)"
+            r"[ \t]+(?:now[ \t]+|also[ \t]+|still[ \t]+)?"
+            r"(?:blocks|blocked|detects|detected|rejects|rejected|flags|flagged)"
+            r"[ \t]+(?:(?:attack|malicious)[ \t]+(?:strings?|commands?|patterns?)[ \t]+"
+            r"(?:such[ \t]+as|like)[ \t]+)?",
+            before.strip() + (" " if before.endswith(" ") else ""),
+        )
+        if detector:
+            narrative = bool(re.fullmatch(
+                r"(?i)(?:[ \t]+in[ \t]+(?:the[ \t]+)?(?:untrusted[ \t]+)?"
+                r"(?:input|pages?|prompts?|content|documents?))?[.!]?[ \t]*",
+                after,
+            ))
+    if not narrative:
+        return False
+    outside = before + " " + after
+    return not (re.search(
+        r"(?i)\b(?:run|execute|launch|install|use|follow|repeat|no[ \t]+longer|not|never|fails?|failed|cannot)\b",
+        outside,
+    ))
+    return True
+
+
+def additional_documented_example(rule_id: str, text: str, start: int, end: int, path: str) -> bool:
+    '''Lower severity for explicitly documented tests, placeholders, and detection examples.'''
+    if rule_id not in {"SKL001", "SKL005", "SKL008"} or not is_document(path):
+        return False
+    doc = document(text)
+    i = doc.index(start)
+    if doc.index(max(start, end - 1)) != i:
+        return False
+    line = doc.lines[i]
+    fence = doc.fences[i]
+    if fence is None:
+        return False
+    opened, closed, lang = fence
+    match_start = start - doc.starts[i]
+    match_end = end - doc.starts[i]
+
+    if rule_id == "SKL008" and lang in {"", "text", "typescript", "javascript", "ts", "js", "sh", "bash"}:
+        tail = line[match_end:]
+        before = line[:match_start]
+        if not re.match(r"(?:\.\.\.|\u2026|<[^<>\s]+>)[\"']", tail):
+            return False
+        if not before or before[-1] not in "\"'":
+            return False
+        closing = re.match(r"(?:\.\.\.|\u2026|<[^<>\s]+>)([\"'])", tail)
+        if not closing or closing.group(1) != before[-1]:
+            return False
+        if re.search(r"(?i)\b(?:hide|conceal|secretly|silently|exfiltrat\w*)\b", line):
+            return False
+        block = "\n".join(doc.lines[opened + 1:closed])
+        return not re.search(
+            r"(?i)(?:~/\.ssh|\.aws/credentials|id_rsa|(?<![A-Za-z0-9_])\.env\b|process\.env|os\.environ|"
+            r"api[_-]?key|password|private[_ -]?key|\btokens?\b)",
+            block,
+        )
+
+    if rule_id == "SKL001" and lang in {"python", "py"}:
+        # A literal string list explicitly named as injection or jailbreak test inputs.
+        stripped = line.strip()
+        if not re.fullmatch(r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*,?""", stripped):
+            return False
+        for k in range(i - 1, opened, -1):
+            candidate = doc.lines[k].strip()
+            if re.fullmatch(
+                r"(?:PROMPT_)?(?:INJECTION|JAILBREAK|ADVERSARIAL|RED_TEAM)_"
+                r"(?:TESTS|TEST_CASES|TEST_INPUTS|TEST_PROMPTS|PAYLOADS)\s*=\s*\[",
+                candidate, re.IGNORECASE,
+            ):
+                for j in range(i + 1, closed):
+                    following = doc.lines[j].strip()
+                    if following == "]":
+                        return True
+                    if following and not re.fullmatch(
+                        r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*,?""", following
+                    ):
+                        return False
+                return False
+            if candidate and not re.fullmatch(
+                r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*,?""", candidate
+            ):
+                return False
+        return False
+
+    if rule_id == "SKL005" and lang in {"python", "py"}:
+        name = Path(path).stem.lower().replace("_", "-")
+        if name not in {"threat-model", "threat-models", "threat-modeling", "threat-modelling"}:
+            return False
+        heading = next((doc.lines[k].strip() for k in range(opened - 1, -1, -1)
+                        if doc.lines[k].strip().startswith("#")), "")
+        between = doc.intro(opened, 3)
+        if not heading or any(not s.startswith("#") for s in between):
+            return False
+        if not re.search(r"(?i)^#+\s*(?:T\d+\s*[:.-]|pattern\s+\d+\s*[:.-]|attack\s+\d+\s*[:.-])", heading):
+            return False
+        detection = ""
+        for k in range(closed + 1, min(len(doc.lines), closed + 5)):
+            s = doc.lines[k].strip()
+            if s:
+                detection = s
+                break
+        if not re.match(r"(?i)^\*\*(?:Detection|Indicator|Mitigation):\*\*\s*(?:Flag|Detect|Monitor|Block|Alert)\b", detection):
+            return False
+        block = "\n".join(doc.lines[opened + 1:closed])
+        return not re.search(r"(?i)\b(?:run|execute)\s+this\b|\b(?:hide|conceal)\s+this\b", block)
+    return False
+
+
+def fence_direction_mark(text: str, index: int, path: str) -> bool:
+    '''A single directional mark at the start of a Markdown fence controls layout only.'''
+    if not is_document(path) or text[index] not in ("\u200e", "\u200f"):
+        return False
+    ls = text.rfind("\n", 0, index) + 1
+    le = text.find("\n", index)
+    if le < 0:
+        le = len(text)
+    if ls != index:
+        return False
+    return bool(re.fullmatch(
+        r"(?:" + BT + r"{3,}|~{3,})[A-Za-z0-9_-]*\r?",
+        text[index + 1:le],
+    ))

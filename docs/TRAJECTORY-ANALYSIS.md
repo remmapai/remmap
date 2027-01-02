@@ -30,6 +30,12 @@ Spans with the same trace identifier are combined across the selected files, and
 Traces without an identifier remain separate by file.
 Optional annotations below are read from span attributes, Langfuse metadata, LangSmith extra metadata, or the corresponding attributes of other supported formats.
 
+## Directory-wide timing and failures
+
+TRJ002 and TRJ003 calculate thresholds across all traces in the scanned files, including independent traces. A directory finding names one contributing file, even when several files or traces contribute.
+As a result, a finding reported for an individual file can disappear in a directory scan if another contributor has a larger share of execution time. Conversely, failures from several independent traces can together reach the TRJ003 threshold.
+For results specific to one recording, scan that file directly and do not treat the file named by an aggregate finding as the only source.
+
 ## Rules
 
 | Rule | Detection |

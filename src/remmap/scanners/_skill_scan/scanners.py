@@ -9,6 +9,7 @@ from typing import Any
 
 from .http_documentation import (
     DOCUMENT_HTTP_MESSAGE,
+    archived_reference_citation,
     document_http_identifier,
     documentation_loopback,
     illustrative_http,
@@ -624,6 +625,17 @@ def _scan_text_lines(text: str, path: str, findings: list[Finding]) -> None:
                     inserted_text="https://",
                     uri=path,
                 )
+                if archived_reference_citation(lines, lno, m, path):
+                    deferred_http = deferred_http or replace(
+                        make_finding(
+                            "SKL007",
+                            f"{DOCUMENT_HTTP_MESSAGE}'http://{host}' is a citation in saved reference material.",
+                            path,
+                            line=lno,
+                        ),
+                        severity="info",
+                    )
+                    continue
                 if illustrative_http(lines, lno, m, path):
                     illustrative = replace(
                         make_finding(
@@ -1085,6 +1097,25 @@ def _documented_ansi(line: str, path: str) -> bool:
     return True
 
 
+def _documented_progress_line(line: str, path: str) -> bool:
+    """Recognize documented progress output that clears only the current terminal line."""
+    if not path.lower().endswith((".md", ".mdx", ".markdown")):
+        return False
+    parts = [p.lower() for p in Path(path).parts]
+    if not any(p in {"references", "examples", "docs"} for p in parts[:-1]):
+        return False
+    if "\x1b" in line or "\x9b" in line:
+        return False
+    bt = chr(96)
+    pattern = (
+        r"\s*process\.(?:stdout|stderr)\.write\(\s*" + bt
+        + r"\\r\\(?:x1b|u001b)\[[0-2]?K"
+        + r"(?P<body>[^" + bt + r"]*)" + bt + r"\s*\)\s*;?\s*"
+    )
+    m = re.fullmatch(pattern, line)
+    return bool(m and len(list(_ANSI_RE.finditer(line))) == 1)
+
+
 def _mixed_script_words(line: str, path: str = "") -> list[str]:
     hits = []
     for word in re.findall(r"[^\W\d_]+", line):
@@ -1160,7 +1191,7 @@ def scan_v020_rules(text: str, path: str, findings: list[Finding]) -> None:
                 )
                 break
 
-        if _ANSI_RE.search(line) and not _documented_ansi(line, path):
+        if _ANSI_RE.search(line) and not _documented_ansi(line, path) and not _documented_progress_line(line, path):
             findings.append(
                 make_finding("SKL023", "ANSI terminal escape sequence in instruction text can conceal or spoof content.", path, line=lno)
             )

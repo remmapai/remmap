@@ -77,7 +77,7 @@ Step-by-step guide: [Set up remmap in a repository](https://remmap.com/guides/se
 
 | Command | Scope | Rules |
 | :--- | :--- | :--- |
-| `remmap scan <path>` | Auto-detect and run all applicable security scanners in one pass | 881 built-in rules across 10 modules (including 127 core AI/MCP/infra rules and `HOK001`) |
+| `remmap scan <path>` | Auto-detect and run all applicable security scanners in one pass | Default scan: 975 rules across 11 modules; 1,057 built-in rules across 28 modules including opt-in modules |
 | `remmap snowflake <path>` | Snowflake SQL/DDL, Terraform, Cortex, Managed MCP, RSS & `ACCOUNT_USAGE` posture | `SNW001`–`SNW028` (28) |
 | `remmap mcp <path>` | MCP configs, OAuth/PKCE, Origin/CORS, SSRF, tool poisoning & rug-pull checks | `MCP001`–`MCP016` (16, incl. Code-Mode) |
 | `remmap skill <path>` | `SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `.cursorrules` prompt-injection & exfil | `SKL001`–`SKL010` (10) |
@@ -88,7 +88,7 @@ Step-by-step guide: [Set up remmap in a repository](https://remmap.com/guides/se
 | `remmap infra <path>` | GitHub Actions, Kubernetes, Terraform, Dockerfiles, TLS & network configs | `INF001`–`INF010` (10) |
 | `remmap site <url>` | Public domain/URL security headers & agent discovery with strict SSRF blocking | `SIT001`–`SIT008` (8) |
 | `remmap a2a <path>` | A2A Agent Cards, including v1 supportedInterfaces, for transport, auth, signatures and injection risks | `A2A001`–`A2A010` (10) |
-| `remmap gateway <path>` | LLM gateway / router configs (LiteLLM-style) for hardcoded credentials, TLS, auth, cleartext upstreams, CORS and prompt logging | `GWY001`–`GWY006` (6) |
+| `remmap gateway <path>` | LLM gateway / router configs (LiteLLM-style) for hardcoded credentials, TLS, auth, cleartext upstreams, CORS and prompt logging | `GWY001`–`GWY009` (9) |
 | `remmap guardrails <path>` | NeMo Guardrails-style configs for explicitly empty input/output rails and disabled prompt-injection detection; cloud guardrail configs for Amazon Bedrock Guardrails (Terraform, CloudFormation), Google Cloud Model Armor (Terraform, JSON/YAML exports), and Azure AI content filter policies (Terraform, Bicep, ARM) | `GRD001`–`GRD010` (10) |
 | `remmap rules` | List all built-in rules with OWASP Agentic, OWASP MCP & CWE mappings | — |
 
@@ -374,6 +374,12 @@ See [learned agent behavior baselines](docs/BEHAVIOR-BASELINE.md) for supported 
 Add `--learn-transitions` to learn the order of tool calls, or `--cross-file` to combine fragments of the same session across files.
 This module is excluded from default scans and preset profiles.
 
+## MCP schemas, gateway proxies, and plugin bundles
+
+See [MCP schemas, gateway proxies, and plugin bundles](docs/MCP-SCHEMAS-AND-PLUGINS.md) for GWY008 (OAuth2 Proxy authentication), MCP045-MCP046 (MCP schema references), MCP047 (host Docker socket mounts), and PLG001-PLG003 (plugin hooks, MCP servers, and bundle boundaries).
+
+See [agent harness router checks](docs/HARNESS-ROUTER.md) for HRS001-HRS005 and environment-configured gateway checks, including GWY009.
+
 ## Output Formats & CI Gating
 
 
@@ -537,7 +543,7 @@ See [docs/MODULAR-RULEPACKS-SPEC.md](docs/MODULAR-RULEPACKS-SPEC.md) and [exampl
 
 ### AI Optimization & Deterministic Workload Offloading
 
-RemMap treats AI security and AI optimization as equal pillars. `remmap optimize <path>` audits MCP schema bloat, always-loaded instruction files, prompt-caching gaps, missing runtime caps, RAG inefficiency, and deterministic workload offloading (`OPT001`-`OPT019`), then prints estimated tokens saved per turn, a Deterministic Offload Score (0-100), and a 3-tier routing recommendation: move deterministic work to code, downgrade lightweight tasks to a small/local model, or keep and optimize frontier calls.
+RemMap treats AI security and AI optimization as equal pillars. `remmap optimize <path>` audits MCP schema bloat, always-loaded instruction files, prompt-caching gaps, missing runtime caps, RAG inefficiency, and deterministic workload offloading (`OPT001`-`OPT032`), then prints estimated tokens saved per turn, a Deterministic Offload Score (0-100), and a 3-tier routing recommendation: move deterministic work to code, downgrade lightweight tasks to a small/local model, or keep and optimize frontier calls.
 
 ```bash
 remmap optimize .

@@ -194,6 +194,28 @@ def _cmd_head(cmd: list[str]) -> str:
     return ""
 
 
+def _json_formatting_command(cmd: list[str]) -> bool:
+    """Python's json.tool parses JSON data; it does not execute the piped content."""
+    if len(cmd) < 3 or cmd[0] not in {"python", "python3"} or cmd[1:3] != ["-m", "json.tool"]:
+        return False
+    args = cmd[3:]
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in {"--sort-keys", "--no-ensure-ascii", "--tab", "--json-lines", "--compact"}:
+            i += 1
+        elif arg == "--indent" and i + 1 < len(args) and re.fullmatch(r"[1-9]?", args[i + 1]) and args[i + 1]:
+            i += 1
+            i += 1
+        elif arg == "2>" and i + 1 < len(args) and args[i + 1] == "/dev/null":
+            i += 2
+        elif arg == "2>/dev/null":
+            i += 1
+        else:
+            return False
+    return True
+
+
 def analyze_shell_script(source: str, path: str) -> tuple[list[Finding], list[CapabilityHit]]:
     """Token-aware static security and capability analyzer for Shell scripts."""
     findings: list[Finding] = []
@@ -240,7 +262,10 @@ def analyze_shell_script(source: str, path: str) -> tuple[list[Finding], list[Ca
 
             # 1. curl|sh / wget|bash pipe-to-shell
             if len(pipe) >= 2:
-                if any(h in _SHELL_DOWNLOADERS for h in heads[:-1]) and any(h in _SHELL_INTERPRETERS for h in heads[1:]):
+                if any(h in _SHELL_DOWNLOADERS for h in heads[:-1]) and any(
+                    h in _SHELL_INTERPRETERS and not _json_formatting_command(cmd)
+                    for cmd, h in zip(pipe[1:], heads[1:])
+                ):
                     emit(
                         "SKL033",
                         "Remote download piped directly into a shell/script interpreter (curl|sh / wget|bash).",

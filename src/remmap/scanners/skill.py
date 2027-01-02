@@ -16,8 +16,12 @@ from remmap.scanners.common import (
     safe_read_text,
     SECRET_PATTERNS,
 )
+from remmap.scanners.context_precision import accurate_diagnostic_advice
 from remmap.scanners.skill_documentation import (
+    additional_documented_example,
     defensive_context,
+    fence_direction_mark,
+    documented_persistence_or_blocked_attack,
     is_document,
     is_fail2ban_signature,
     removable_unicode_spans,
@@ -1057,6 +1061,8 @@ def _suppress_match(rule_id: str, text: str, m: re.Match[str], path: str = "") -
         _skl002_benign(text, m) or _skl002_env_documentation(text, m) or _skl002_read_prose(text, m)
     ):
         return True
+    if rule_id == "SKL009" and accurate_diagnostic_advice(text, m):
+        return True
     if rule_id == "SKL009" and (
         _skl009_cli_flag_doc(text, m) or _skl009_attack_table_row(text, m) or _skl009_response_guidance(text, m)
         or _skl009_corrective_security_claim(text, m)
@@ -1204,7 +1210,9 @@ def scan_skill(target: str | Path, *, content: str | None = None) -> ScanResult:
                         "Documented user setup appends a placeholder environment variable to a shell profile. "
                         "Prefer a credential store for persistent secrets."
                     )
-                elif defensive_context(rule_id, text, m.start(), m.end(), path.as_posix()):
+                elif defensive_context(rule_id, text, m.start(), m.end(), path.as_posix()) or documented_persistence_or_blocked_attack(
+                    rule_id, text, m.start(), m.end(), path.as_posix()
+                ) or additional_documented_example(rule_id, text, m.start(), m.end(), path.as_posix()):
                     severity = Severity.INFO
                     finding_msg = "Documented security indicator or example: " + msg
                 elif rule_id == "SKL003" and _skl003_documented_https_installer(text, m):
@@ -1233,6 +1241,7 @@ def scan_skill(target: str | Path, *, content: str | None = None) -> ScanResult:
                 (
                     match for match in _HIDDEN_UNICODE_RE.finditer(text)
                     if not _skl004_emoji_joiner(text, match.start())
+                    and not fence_direction_mark(text, match.start(), path.as_posix())
                     and not any(a <= match.start() < b for a, b in removal_spans)
                 ),
                 None,

@@ -745,6 +745,16 @@ class _PythonAstScanner:
                     self._provider_analysis.finish()
                 if self._provider_analysis.allowed(node, self._expr_taints):
                     exfil_sources = set()
+                else:
+                    from .contact_headers import ContactAnalysis
+
+                    contacts = getattr(self, "_contact_analysis", None)
+                    if contacts is None and exfil_sources:
+                        contacts = ContactAnalysis(self._tree)
+                        contacts.finish()
+                        self._contact_analysis = contacts
+                    if contacts is not None and contacts.allowed_contact(node, self._expr_taints):
+                        exfil_sources = set()
             if exfil_sources:
                 src = ", ".join(sorted(exfil_sources))
                 self._emit(

@@ -160,3 +160,36 @@ def illustrative_http(lines: list[str], lno: int, match: re.Match[str], path: st
                 break
             metadata += lines[k] + "\n"
     return bool(_SECURITY.search(re.sub(r"[-_]", " ", metadata + " " + Path(path).parent.name)))
+
+
+def archived_reference_citation(lines: list[str], lno: int, match: re.Match[str], path: str) -> bool:
+    '''A Markdown citation in saved reference material is read by a person, not used as an endpoint.'''
+    if not _markdown(path):
+        return False
+    parts = [p.lower() for p in Path(path).parts]
+    if not any(
+        parts[k] == "references" and parts[k + 1] in {"sources", "archive", "archived"}
+        for k in range(len(parts) - 2)
+    ):
+        return False
+    line = lines[lno - 1]
+    url = _url(line, match.start())
+    if not url or any(c in url for c in ("@", "?", chr(92), "$")):
+        return False
+    end = match.start() + len(url)
+    before = line[:match.start()]
+    link = re.search(r"(?<!!)\[[^\[\]\n]+\]\($", before)
+    if not link or line[end:end + 1] != ")":
+        return False
+    if re.search(r"(?i)\.(?:sh|bash|py|js|exe|msi|ps1|bat|cmd|pkg|deb|rpm|zip|tar|gz)$", url):
+        return False
+    if re.search(
+        r"(?i)\b(?:curl|wget|fetch|download|install|upload|send|post|connect|endpoint|api|"
+        r"token|password|secret|credentials?|authorization)\b", line
+    ):
+        return False
+    fenced = False
+    for previous in lines[:lno - 1]:
+        if re.match(r"^\s*(?:\x60{3,}|~{3,})", previous):
+            fenced = not fenced
+    return not fenced

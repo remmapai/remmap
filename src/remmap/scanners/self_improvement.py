@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from remmap._python_parse import parse_source
-from remmap.models import ScanResult
+from remmap.models import ScanResult, Severity
 from remmap.rules import make_finding
 from remmap.scanners._mcp_auth_audit.parsers import (
     ParseError,
@@ -869,6 +869,212 @@ def _autonomous_scope_name(name: str, permission: bool = False) -> bool:
     return False
 
 
+def _cli_generated_skill(
+    scope: ast.AST,
+    write: ast.AST,
+    parents: dict[ast.AST, ast.AST],
+    tree: ast.Module,
+) -> bool:
+    """Recognize a user-invoked CLI generator that protects existing skill files."""
+    if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) or parents.get(scope) is not tree:
+        return False
+    if not isinstance(write, ast.Call) or not isinstance(write.func, ast.Attribute):
+        return False
+    if write.func.attr not in {"write_text", "write_bytes"} or not isinstance(write.func.value, ast.Name):
+        return False
+    fname = _snake(scope.name)
+    if _autonomous_scope_name(fname) or not re.search(r"(?:^|_)(?:generate|create|scaffold|export)(?:_|$)", fname):
+        return False
+
+    nodes = _nodes(scope)
+    for ancestor, _ in _ancestors(write, parents, scope):
+        if ancestor is scope:
+            break
+        if isinstance(ancestor, (ast.For, ast.AsyncFor, ast.While, ast.FunctionDef, ast.AsyncFunctionDef)):
+            return False
+
+    args = [*scope.args.posonlyargs, *scope.args.args, *scope.args.kwonlyargs]
+    params = {a.arg: a for a in args}
+    cli = False
+    for dec in scope.decorator_list:
+        target = dec.func if isinstance(dec, ast.Call) else dec
+        if _name(target) in {"click.command"}:
+            cli = True
+    for a in args:
+        if isinstance(a.annotation, ast.Subscript) and _name(a.annotation.value).split(".")[-1] == "Annotated":
+            annotation = a.annotation.slice
+            if isinstance(annotation, ast.Tuple):
+                for item in annotation.elts[1:]:
+                    if isinstance(item, ast.Call) and _name(item.func) in {
+                        "cyclopts.Parameter", "typer.Option", "typer.Argument",
+                    }:
+                        cli = True
+    if not cli:
+        return False
+
+    # A function also invoked programmatically from this module may run autonomously.
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and n.id == scope.name and isinstance(n.ctx, (ast.Load, ast.Store)):
+            return False
+
+    destination = write.func.value.id
+
+    def binding(name: str) -> ast.AST | None:
+        values: list[ast.AST] = []
+        count = 0
+        for n in nodes:
+            if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, (ast.Store, ast.Del)):
+                count += 1
+                parent = parents.get(n)
+                if isinstance(parent, ast.Assign) and len(parent.targets) == 1 and parent.targets[0] is n:
+                    values.append(parent.value)
+        return values[0] if count == 1 and len(values) == 1 and name not in params else None
+
+    target = binding(destination)
+    if not (
+        isinstance(target, ast.BinOp)
+        and isinstance(target.op, ast.Div)
+        and isinstance(target.right, ast.Constant)
+        and target.right.value == "SKILL.md"
+    ):
+        return False
+
+    def user_path(node: ast.AST, depth: int = 0) -> bool:
+        if depth > 6:
+            return False
+        if isinstance(node, ast.Name):
+            if node.id in params:
+                return not any(
+                    isinstance(n, ast.Name) and n.id == node.id and isinstance(n.ctx, ast.Store)
+                    for n in nodes
+                )
+            value = binding(node.id)
+            return value is not None and user_path(value, depth + 1)
+        if isinstance(node, ast.Attribute) and node.attr == "parent":
+            return user_path(node.value, depth + 1)
+        if isinstance(node, ast.Call) and _name(node.func) in {"Path", "pathlib.Path"} and len(node.args) == 1 and not node.keywords:
+            return user_path(node.args[0], depth + 1)
+        return False
+
+    if not user_path(target.left):
+        return False
+
+    def exits(body: list[ast.stmt]) -> bool:
+        if not body:
+            return False
+        last = body[-1]
+        if isinstance(last, (ast.Return, ast.Raise)):
+            return True
+        return (
+            isinstance(last, ast.Expr)
+            and isinstance(last.value, ast.Call)
+            and _name(last.value.func) in {"sys.exit", "exit"}
+        )
+
+    def exists_check(node: ast.AST) -> bool:
+        return any(
+            isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Attribute)
+            and n.func.attr == "exists"
+            and isinstance(n.func.value, ast.Name)
+            and n.func.value.id == destination
+            for n in ast.walk(node)
+        )
+
+    for stmt in scope.body:
+        if getattr(stmt, "lineno", 0) >= write.lineno:
+            break
+        if not isinstance(stmt, ast.If):
+            continue
+        # Refuse ambiguous negative conditions that continue when the file exists.
+        if exists_check(stmt.test) and exits(stmt.body) and not isinstance(stmt.test, ast.UnaryOp):
+            return True
+        if exists_check(stmt.test):
+            for action in stmt.body:
+                if (
+                    isinstance(action, ast.Expr)
+                    and isinstance(action.value, ast.Call)
+                    and isinstance(action.value.func, ast.Attribute)
+                    and action.value.func.attr == "append"
+                    and isinstance(action.value.func.value, ast.Name)
+                    and len(action.value.args) == 1
+                    and isinstance(action.value.args[0], ast.Name)
+                    and action.value.args[0].id == destination
+                ):
+                    collection = action.value.func.value.id
+                    # The destination check must be unconditional or negated only by an explicit force option.
+                    condition = stmt.test
+                    if isinstance(condition, ast.BoolOp) and isinstance(condition.op, ast.Or):
+                        continue
+                    parts = condition.values if isinstance(condition, ast.BoolOp) and isinstance(condition.op, ast.And) else [condition]
+                    valid = True
+                    direct = False
+                    for part in parts:
+                        if exists_check(part) and isinstance(part, ast.Call):
+                            direct = True
+                        elif (
+                            isinstance(part, ast.UnaryOp)
+                            and isinstance(part.op, ast.Not)
+                            and isinstance(part.operand, ast.Name)
+                            and part.operand.id in params
+                            and _snake(part.operand.id) in {"force", "overwrite"}
+                        ) or (
+                            isinstance(part, ast.UnaryOp)
+                            and isinstance(part.op, ast.Not)
+                            and isinstance(part.operand, ast.Name)
+                            and part.operand.id in params
+                            and _snake(part.operand.id) in {"no_skill", "skip_skill"}
+                        ):
+                            continue
+                        else:
+                            valid = False
+                    if not valid or not direct:
+                        continue
+                    for later in scope.body:
+                        if (
+                            stmt.lineno < later.lineno < write.lineno and isinstance(later, ast.If)
+                            and (isinstance(later.test, ast.Name) and later.test.id == collection and exits(later.body))
+                        ):
+                            between = [
+                                n for n in nodes
+                                if stmt.lineno < getattr(n, "lineno", 0) < later.lineno
+                            ]
+                            cleared = any(
+                                isinstance(n, ast.Call)
+                                and isinstance(n.func, ast.Attribute)
+                                and isinstance(n.func.value, ast.Name)
+                                and n.func.value.id == collection
+                                and n.func.attr != "append"
+                                for n in between
+                            )
+                            rebound = any(
+                                isinstance(n, ast.Name)
+                                and n.id == collection
+                                and isinstance(n.ctx, (ast.Store, ast.Del))
+                                for n in between
+                            )
+                            if not cleared and not rebound:
+                                return True
+        if exists_check(stmt.test) and isinstance(stmt.test, ast.BoolOp):
+            parts = stmt.test.values
+            if (
+                isinstance(stmt.test.op, ast.And) and exits(stmt.body)
+                and (any(isinstance(part, ast.Call) and exists_check(part) for part in parts) and all(
+                        (isinstance(part, ast.Call) and exists_check(part))
+                        or (
+                            isinstance(part, ast.UnaryOp)
+                            and isinstance(part.op, ast.Not)
+                            and isinstance(part.operand, ast.Name)
+                            and part.operand.id in params
+                            and _snake(part.operand.id) in {"force", "overwrite"}
+                        )
+                        for part in parts
+                    ))
+            ):
+                return True
+    return False
+
+
 def _python(audit: _Audit, text: str, *, direct: bool) -> None:
     try:
         tree = parse_source(text)
@@ -1271,7 +1477,21 @@ def _python(audit: _Audit, text: str, *, direct: bool) -> None:
                 mutations[n] = kind
                 audit.recognized = True
                 if not reviewed(n):
-                    audit.add(kind, getattr(n, "lineno", 1))
+                    if kind == 1 and _cli_generated_skill(scope, n, parents, tree):
+                        line = getattr(n, "lineno", 1)
+                        if not any(f.rule_id == "SLF001" and f.line == line for f in audit.result.findings):
+                            audit.result.findings.append(make_finding(
+                                "SLF001",
+                                audit.target,
+                                message=(
+                                    "A user-run command-line generator writes a skill file next to the selected output "
+                                    "and checks for existing files before writing."
+                                ),
+                                line=line,
+                                severity=Severity.INFO,
+                            ))
+                    else:
+                        audit.add(kind, getattr(n, "lineno", 1))
 
         unbounded: dict[ast.AST, bool] = {}
         loops = [n for n in nodes if isinstance(n, (ast.While, ast.For, ast.AsyncFor))]

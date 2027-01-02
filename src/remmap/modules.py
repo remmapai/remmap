@@ -25,7 +25,7 @@ MODULES: dict[str, RemMapModule] = {
     ),
     "optimization": RemMapModule(
         name="optimization",
-        description="First-class AI Optimization pillar: MCP bloat, context budgets, prompt caching, runtime caps, RAG efficiency, and deterministic workload offloading (OPT001-OPT020 + MCP token-budget analyzer).",
+        description="First-class AI Optimization pillar: MCP bloat, context budgets, prompt caching, runtime caps, RAG efficiency, and deterministic workload offloading (OPT001-OPT032 + MCP token-budget analyzer).",
         scanners=("optimization", "optimize"),
         category="AI Optimization",
     ),
@@ -241,7 +241,11 @@ def list_modules_summary() -> list[dict]:
     """Return structured metadata and live rule counts for every RemMap module."""
     out: list[dict] = []
     for name, mod in MODULES.items():
-        rule_count = sum(1 for r in RULES.values() if r.scanner in mod.scanners)
+        rule_ids = {k for k, r in RULES.items() if r.scanner in mod.scanners}
+        if name == "mcp-lock":
+            # The lockfile scanner shares drift rules with the MCP monitor.
+            rule_ids.update({"MMON003", "MMON004", "MMON007"} & RULES.keys())
+        rule_count = len(rule_ids)
         presets = [p for p, mods in PROFILES.items() if name in mods]
         out.append(
             {

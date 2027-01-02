@@ -1124,6 +1124,10 @@ def check_referenced_file_integrity(skill_dir: Path, skill_md_path: Path, skill_
     text_lines = skill_text.splitlines()
 
     for line_no, rel in refs:
+        uri = re.match(r"^([A-Za-z][A-Za-z0-9+.-]{1,})://", rel)
+        if uri and uri.group(1).lower() != "file":
+            # Application links such as sidecar:// are not bundled local files.
+            continue
         referenced_rel_names.add(rel.replace("\\", "/").lstrip("./"))
         referenced_rel_names.add(Path(rel).name)
         target = (skill_dir / rel).resolve()
@@ -1155,6 +1159,24 @@ def check_referenced_file_integrity(skill_dir: Path, skill_md_path: Path, skill_
             continue
         if not found and _authored_target_reference(text_lines, line_no, rel):
             continue
+        if not found and 1 <= line_no <= len(text_lines):
+            source_line = text_lines[line_no - 1]
+            # Architecture choices describe files in the user's project using wildcard groups.
+            if (
+                re.search(r"(?i)^\s*[-*+]\s+(?:\*\*)?.*?(?:choose|select)\b", source_line)
+                and source_line.count(" + ") >= 1
+                and re.search(r"[\w.-]+/[\w./-]*\*[^\s]*\.[A-Za-z0-9]+", source_line)
+                and not re.search(r"(?i)\b(?:run|execute|read|open|bundled|included|scripts/)\b", source_line)
+            ):
+                continue
+            if (
+                re.search(r"(?i)\bmode\s+[A-Z0-9]+\b", source_line)
+                and "->" in source_line
+                and re.search(r"(?i)\bbackend\s+in\s+" + chr(96) + re.escape(rel) + chr(96), source_line)
+                and re.search(r"(?i)\b(?:host|sidecar)\b", source_line)
+                and not re.search(r"(?i)\b(?:bundled|included|scripts/)\b", source_line)
+            ):
+                continue
         if not found and (
             _reference_is_illustrative(text_lines, line_no, rel)
             or _reference_is_example_placeholder(text_lines, line_no, rel)

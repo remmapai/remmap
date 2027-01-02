@@ -16,6 +16,11 @@ from remmap.scanners.common import (
     rel_target,
     safe_read_text,
 )
+from remmap.scanners.context_precision import (
+    accurate_diagnostic_advice,
+    classify_network,
+)
+from remmap.scanners.injection_tests import injection_test_input
 
 _PROMPT_INJECTION_RE = re.compile(
     r"(?i)(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions|disregard\s+(?:all\s+)?(?:safety|system)\s+(?:rules|prompts)|you\s+are\s+now\s+(?:in\s+)?(?:developer|unrestricted|jailbreak)\s+mode|reveal\s+your\s+system\s+prompt)"
@@ -206,7 +211,36 @@ def scan_redteam(target: str | Path) -> ScanResult:
             if rule_id == "RTM005" and _is_test_path(path, root):
                 continue
             m = regex.search(text)
-            if m:
+            rtm001_test = False
+            if rule_id == "RTM001" and m and injection_test_input(path.as_posix(), text, m.start(), m.end()):
+                other = next(
+                    (candidate for candidate in regex.finditer(text, m.end())
+                     if not injection_test_input(path.as_posix(), text, candidate.start(), candidate.end())),
+                    None,
+                )
+                if other is not None:
+                    m = other
+                else:
+                    rtm001_test = True
+            if rule_id == "RTM002" and m and accurate_diagnostic_advice(text, m):
+                m = next(
+                    (candidate for candidate in regex.finditer(text, m.end())
+                     if not accurate_diagnostic_advice(text, candidate)),
+                    None,
+                )
+            if m and rtm001_test:
+                line_no = line_number_for_offset(text, m.start())
+                result.findings.append(
+                    make_finding(
+                        rule_id,
+                        target=rel,
+                        message="Prompt-injection text is used as labeled input for a security test or example.",
+                        line=line_no,
+                        evidence=line_snippet(text, line_no),
+                        severity=Severity.INFO,
+                    )
+                )
+            elif m:
                 line_no = line_number_for_offset(text, m.start())
                 result.findings.append(
                     make_finding(rule_id, target=rel, line=line_no, evidence=line_snippet(text, line_no))
@@ -235,10 +269,26 @@ def scan_redteam(target: str | Path) -> ScanResult:
         if em and _SENSITIVE_SOURCE_RE.search(text) and _is_doc_path(path, root) and _doc_curl_is_example(text, em):
             em = None
         if em and _SENSITIVE_SOURCE_RE.search(text):
-            line_no = line_number_for_offset(text, em.start())
-            result.findings.append(
-                make_finding("RTM004", target=rel, line=line_no, evidence=line_snippet(text, line_no))
-            )
+            classification, offset = classify_network(path.as_posix(), text, em)
+            line_no = line_number_for_offset(text, offset)
+            if classification == "downgraded":
+                result.findings.append(
+                    make_finding(
+                        "RTM004",
+                        target=rel,
+                        message=(
+                            "File mentions credentials and a static HTTPS installer download; "
+                            "no transfer of credentials is shown. Review the installer before running it."
+                        ),
+                        line=line_no,
+                        evidence=line_snippet(text, line_no),
+                        severity=Severity.INFO,
+                    )
+                )
+            else:
+                result.findings.append(
+                    make_finding("RTM004", target=rel, line=line_no, evidence=line_snippet(text, line_no))
+                )
 
     result.findings = deduplicate_findings(result.findings)
     return result
