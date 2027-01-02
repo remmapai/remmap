@@ -30,13 +30,15 @@ jobs:
           python -m pip install --require-hashes -r .github/requirements/ci.txt
           python -m pip install --no-deps --no-build-isolation -e .
 
-      - name: Run pytest
+      - name: Run pytest (includes capability manifest & public-copy hygiene tests)
         run: pytest -v
 
-      - name: Verify CLI entrypoint
+      - name: Verify CLI entrypoint & capability manifest generator
         run: |
           remmap --version
           remmap rules --format json > /dev/null
+          python scripts/generate_capability_manifest.py --output /tmp/capability-manifest.json
+          python scripts/generate_capability_manifest.py --check /tmp/capability-manifest.json
 
   action:
     name: Run the local GitHub Action
