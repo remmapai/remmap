@@ -177,16 +177,39 @@ def scan_gateway(target: str | Path) -> ScanResult:
     if not root.exists():
         result.errors.append(f"Target does not exist: {target}")
         return result
+    from remmap.scanners.gateway_router_env import (
+        audit_router_env_text,
+        deployment_exposure,
+        is_router_env_file,
+    )
+
+    router_files: list[tuple[Path, str]] = []
+    deploy_texts: list[str] = []
     for path in iter_files(root):
-        if path.suffix.lower() not in _EXTS:
+        name_l = path.name.lower()
+        deploy_like = (
+            name_l == ".env" or name_l.startswith(".env.") or ".env." in name_l or name_l.endswith(".env")
+            or (name_l.startswith(("docker-compose", "compose")) and path.suffix.lower() in {".yml", ".yaml"})
+        )
+        if path.suffix.lower() not in _EXTS and not deploy_like:
             continue
         text = safe_read_text(path)
         if not text:
             continue
-        if root.is_dir() and not is_gateway_file(path, text):
-            continue
         parts_l = {part.lower() for part in path.parts}
-        if root.is_dir() and (parts_l & _NON_CONFIG_PARTS or (".github" in parts_l and "workflows" in parts_l)):
+        skipped = root.is_dir() and (parts_l & _NON_CONFIG_PARTS or (".github" in parts_l and "workflows" in parts_l))
+        if deploy_like and not skipped and (root.is_file() or is_router_env_file(path, text) or name_l.startswith(("docker-compose", "compose"))):
+            deploy_texts.append(text)
+        if deploy_like and path.suffix.lower() not in _EXTS | {".yml", ".yaml"} or (deploy_like and not is_gateway_file(path, text)):
+            if not skipped and (root.is_file() or is_router_env_file(path, text)):
+                router_files.append((path, text))
+            if path.suffix.lower() not in _EXTS:
+                continue
+            if not is_gateway_file(path, text) and root.is_dir():
+                continue
+        elif root.is_dir() and not is_gateway_file(path, text):
+            continue
+        if skipped:
             continue
         if root.is_file() and path.suffix.lower() == ".json":
             try:
@@ -195,6 +218,12 @@ def scan_gateway(target: str | Path) -> ScanResult:
                 pass
         result.files_scanned += 1
         result.findings.extend(audit_gateway_text(text, rel_target(path, root)))
+    exposure = deployment_exposure(deploy_texts) if router_files else None
+    for path, text in router_files:
+        result.files_scanned += 1
+        result.findings.extend(audit_router_env_text(text, rel_target(path, root), exposure=exposure))
+    from remmap.scanners.harness_router import append_harness_router_findings
+    append_harness_router_findings(result, root)
     from remmap.scanners.agent_runtime_checks import append_agent_runtime_checks
     append_agent_runtime_checks(result, root, "gateway")
     from remmap.scanners.oauth2_proxy import append_oauth2_proxy_findings

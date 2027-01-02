@@ -173,6 +173,12 @@ MODULES: dict[str, RemMapModule] = {
         scanners=("self_improvement",),
         category="AI Security",
     ),
+    "harness-router": RemMapModule(
+        name="harness-router",
+        description="Opt-in checks for agent harness routers and unified harness APIs: unauthenticated harness or session APIs, unsafe file uploads or workspace access, weak session isolation, provider API keys passed through from clients, and non-loopback network binds (HRS001-HRS005). The gateway scanner and full scans also run these checks.",
+        scanners=("harness_router",),
+        category="AI Security",
+    ),
     "behavior-baseline": RemMapModule(
         name="behavior-baseline",
         description="Opt-in offline comparison of agent traces with learned per-agent behavioral baselines (BHV001-BHV005).",
@@ -185,7 +191,7 @@ PROFILES: dict[str, tuple[str, ...]] = {
     "agent": ("ai-security", "finops", "redteam"),
     "enterprise": ("ai-security", "infra", "supply-chain", "deps", "secrets", "compliance", "network"),
     "network": ("network", "infra"),
-    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents", "mcp-lock", "provenance", "semantic-cache", "signed-handoffs", "trajectory-analysis", "context-delivery", "self-improvement", "behavior-baseline"}),
+    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents", "mcp-lock", "provenance", "semantic-cache", "signed-handoffs", "trajectory-analysis", "context-delivery", "self-improvement", "behavior-baseline", "harness-router"}),
 }
 
 

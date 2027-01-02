@@ -3772,4 +3772,72 @@ _register(
     ),
 )
 
+
+# LLM gateway plaintext key reveal (GWY009)
+RULES["GWY009"] = RuleMetadata(
+    rule_id="GWY009",
+    scanner="gateway",
+    title="LLM Gateway Reveals Stored Provider API Keys",
+    description="An LLM gateway or multi-provider router enables a setting that returns stored provider API keys in plaintext through its dashboard, CLI, or API.",
+    severity=Severity.MEDIUM,
+    remediation="Keep key reveal disabled, show only masked key identifiers, and rotate any provider keys that were revealed.",
+    cwe=("CWE-522",),
+    owasp_agentic=("ASI03",),
+)
+
+# Agent harness router and unified harness API checks (HRS001-HRS005)
+for _hrs in (
+    RuleMetadata(
+        rule_id="HRS001",
+        scanner="harness_router",
+        title="Harness or Session API Without Authentication",
+        description="An agent harness router, which runs coding-agent harness sessions behind one HTTP API, disables authentication or describes harness, session, or workspace operations with no security requirement.",
+        severity=Severity.HIGH,
+        remediation="Require a bearer token, API key, or OAuth on every harness, session, and workspace operation, and declare that requirement in the API description.",
+        cwe=("CWE-306",),
+        owasp_agentic=("ASI03",),
+    ),
+    RuleMetadata(
+        rule_id="HRS002",
+        scanner="harness_router",
+        title="Unsafe File Upload or Workspace Access in Harness Router",
+        description="An agent harness router allows path traversal, absolute paths, symlink uploads, workspace escapes, or unlimited upload sizes, or exposes workspace file writes without a security requirement.",
+        severity=Severity.HIGH,
+        remediation="Normalize and confine uploaded and requested paths to the session workspace, reject symlinks that leave it, enforce upload size limits, and require authentication for file operations.",
+        cwe=("CWE-22", "CWE-434"),
+        owasp_agentic=("ASI03",),
+    ),
+    RuleMetadata(
+        rule_id="HRS003",
+        scanner="harness_router",
+        title="Weak Session Isolation in Harness Router",
+        description="An agent harness router disables session or workspace isolation or shares one workspace across sessions, so one session can read or change another session's files and context.",
+        severity=Severity.MEDIUM,
+        remediation="Give each session its own workspace and sandbox, and keep session isolation enabled.",
+        cwe=("CWE-653", "CWE-668"),
+        owasp_agentic=("ASI03",),
+    ),
+    RuleMetadata(
+        rule_id="HRS004",
+        scanner="harness_router",
+        title="Provider API Keys Accepted from Clients or Passed Through",
+        description="An agent harness router accepts provider API keys from clients or forwards client credentials to model providers, which exposes keys to logs, traces, and other sessions.",
+        severity=Severity.MEDIUM,
+        remediation="Store provider keys in the router's secret store, bind them to a workspace, and do not forward client-supplied credentials to providers.",
+        cwe=("CWE-522",),
+        owasp_agentic=("ASI03",),
+    ),
+    RuleMetadata(
+        rule_id="HRS005",
+        scanner="harness_router",
+        title="Harness Router Published on a Non-Loopback Network Bind",
+        description="An agent harness router listens on all interfaces or publishes container ports without a loopback address, exposing harness and session APIs to the local network or internet.",
+        severity=Severity.MEDIUM,
+        remediation="Bind the router to loopback or a private interface, publish container ports on 127.0.0.1, and place remote access behind TLS and authentication.",
+        cwe=("CWE-668",),
+        owasp_agentic=("ASI03",),
+    ),
+):
+    RULES[_hrs.rule_id] = _hrs
+
 enrich_compliance_metadata(RULES)

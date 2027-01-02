@@ -109,6 +109,11 @@ def scan_auto(target: str | Path, *, allowed_scanners: set[str] | None = None) -
             needed.add("a2a")
         if is_gateway_file(path, text):
             needed.add("gateway")
+        elif "gateway" not in needed:
+            from remmap.scanners.gateway_router_env import is_router_env_file
+            from remmap.scanners.harness_router import is_harness_router_file
+            if is_router_env_file(path, text) or is_harness_router_file(path, text):
+                needed.add("gateway")
         if is_guardrails_file(path, text) or is_cloud_guardrails_file(path, text):
             needed.add("guardrails")
         if is_sbom_file(path, text):
@@ -392,6 +397,13 @@ def scan_auto(target: str | Path, *, allowed_scanners: set[str] | None = None) -
         combined.files_scanned += improvement_res.files_scanned
         combined.errors.extend(improvement_res.errors)
         combined.findings.extend(improvement_res.findings)
+    if allowed_scanners is not None and "harness_router" in allowed_scanners and "harness_router" not in combined.scanners_run:
+        from remmap.scanners.harness_router import scan_harness_router
+        harness_res = scan_harness_router(root)
+        combined.scanners_run.append("harness_router")
+        combined.files_scanned += harness_res.files_scanned
+        combined.errors.extend(harness_res.errors)
+        combined.findings.extend(harness_res.findings)
     if allowed_scanners is not None and "behavior_baseline" in allowed_scanners:
         from remmap.scanners.behavior_baseline import scan_behavior_baseline
         behavior_res = scan_behavior_baseline(root)
