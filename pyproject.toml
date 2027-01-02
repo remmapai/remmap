@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "remmap"
 version = "0.28.4"
-description = "Unified AI, MCP, Agentic & Snowflake Security CLI with OCSF 1.3.0, SARIF 2.1.0, and OWASP Agentic/MCP Top 10 output."
+description = "Unified AI, MCP, Agentic & Snowflake Security and Optimization CLI with OCSF 1.3.0, SARIF 2.1.0, and OWASP Agentic/MCP Top 10 output."
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
