@@ -274,7 +274,12 @@ def test_invalid_or_missing_lockfile(project, mutation):
         lock.unlink()
     assert main(["mcp", "lock", "--check"]) == 2
     assert rules(scan_mcp_lock(project)) == ["MMON007"]
-    assert main(["scan", ".", "--modules", "mcp-lock", "--fail-on", "critical", "--format", "json"]) in (1, 2)
+    critical = main(["scan", ".", "--modules", "mcp-lock", "--fail-on", "critical", "--format", "json"])
+    if mutation == "missing":
+        assert critical == 0
+        assert main(["scan", ".", "--modules", "mcp-lock", "--fail-on", "low", "--format", "json"]) == 1
+    else:
+        assert critical in (1, 2)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Symbolic links require additional privileges on Windows")

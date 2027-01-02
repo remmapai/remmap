@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from remmap.models import Finding
+from remmap.models import Finding, Severity
 
 
 def _target(f: Finding) -> str:
@@ -73,7 +73,7 @@ def _primary_for(f: Finding, candidates: list[Finding]) -> Finding | None:
     return None
 
 
-def consolidate_overlapping_findings(findings: list[Finding], *, repeated_documentation: bool = False) -> list[Finding]:
+def _consolidate_same_location(findings: list[Finding], *, repeated_documentation: bool = False) -> list[Finding]:
     """Keep the stronger finding and record secondary rules and locations in metadata."""
     locations: dict[tuple[str, int], list[Finding]] = defaultdict(list)
     for f in findings:
@@ -168,3 +168,100 @@ def consolidate_overlapping_findings(findings: list[Finding], *, repeated_docume
                 continue
         consolidated.append(f)
     return consolidated
+
+
+def _documentation_installation(f: Finding) -> bool:
+    if f.rule_id != "SKL011" or not _target(f).lower().endswith((".md", ".mdx", ".markdown")):
+        return False
+    m = f.message
+    if not m.startswith("Unpinned '"):
+        return False
+    lowered = m.lower()
+    if any(x in lowered for x in ("curl ", "wget ", "| sh", "|sh", "| bash", "|bash", "http://")):
+        return False
+    return (
+        m.endswith((
+            " lacks an exact '==' pin.",
+            " executes floating package version.",
+            " executes a mutable git reference.",
+        ))
+    )
+
+
+def _group_across_files(f: Finding) -> tuple[str, str, str] | None:
+    if _documentation_installation(f):
+        return (f.rule_id, f.message, f.severity.value)
+    if (
+        f.rule_id == "PRO002"
+        and " has no integrity hash, signature, or attestation reference" in f.message
+        and f.metadata.get("component")
+        and f.metadata.get("source")
+    ):
+        meta = f.metadata
+        key = (str(meta.get("component_type", "")), str(meta["component"]), str(meta["source"]))
+        return (f.rule_id, repr(key), f.severity.value)
+    return None
+
+
+def consolidate_overlapping_findings(findings: list[Finding], *, repeated_documentation: bool = False) -> list[Finding]:
+    """Consolidate overlaps and repeated advisory findings with recorded locations."""
+    result = _consolidate_same_location(findings, repeated_documentation=repeated_documentation)
+
+    for f in result:
+        if (
+            f.rule_id == "PRO002"
+            and " has no integrity hash, signature, or attestation reference" in f.message
+            and f.severity == Severity.LOW
+        ):
+            # Absence alone is informational; malformed integrity references keep
+            # their original severity.
+            f.severity = Severity.INFO
+        elif (
+            _documentation_installation(f)
+            and f.severity == Severity.MEDIUM
+            and f.message.endswith(" lacks an exact '==' pin.")
+        ):
+            # Installation advice in documentation is not an automatically launched server.
+            f.severity = Severity.LOW
+
+    if not repeated_documentation:
+        return result
+
+    primaries: dict[tuple[str, str, str], Finding] = {}
+    for f in result:
+        key = _group_across_files(f)
+        if key is not None and f.line:
+            previous = primaries.get(key)
+            if previous is None or (_target(f), f.line) < (_target(previous), previous.line):
+                primaries[key] = f
+
+    output: list[Finding] = []
+    for f in result:
+        key = _group_across_files(f)
+        primary = primaries.get(key) if key is not None and f.line else None
+        if primary is None or primary is f:
+            output.append(f)
+            continue
+        primary.metadata = dict(primary.metadata or {})
+        locations = list(primary.metadata.get("additional_locations", []))
+        candidates = [(_target(f), f.line)]
+        candidates.extend((_target(f), int(line)) for line in (f.metadata or {}).get("additional_lines", []))
+        candidates.extend(
+            (str(loc["file"]), int(loc["line"]))
+            for loc in (f.metadata or {}).get("additional_locations", [])
+            if isinstance(loc, dict) and "file" in loc and "line" in loc
+        )
+        for file, line in candidates:
+            location = {"file": file, "line": line}
+            if (file, line) != (_target(primary), primary.line) and location not in locations:
+                locations.append(location)
+        primary.metadata["additional_locations"] = locations
+        aliases = list(primary.metadata.get("aliases", []))
+        for alias in (f.metadata or {}).get("aliases", []):
+            if alias not in aliases:
+                aliases.append(alias)
+        if aliases:
+            primary.metadata["aliases"] = aliases
+        if f.remediation and f.remediation not in primary.remediation:
+            primary.remediation = (primary.remediation.rstrip() + " " + f.remediation).strip()
+    return output

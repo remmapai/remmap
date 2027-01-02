@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from pathlib import Path
 
 from remmap.models import ScanResult, Severity
@@ -123,6 +124,53 @@ def _zwsp_only_in_comments(text: str) -> bool:
     return found
 
 
+def _natural_joiner(text: str, index: int) -> bool:
+    """Recognize single joiners inside emoji sequences or non-Latin written scripts."""
+    ch = text[index]
+    if ch not in ("\u200c", "\u200d") or index == 0 or index + 1 >= len(text):
+        return False
+
+    def script(c: str) -> str | None:
+        name = unicodedata.name(c, "")
+        for prefix in (
+            "ARABIC", "SYRIAC", "MONGOLIAN", "DEVANAGARI", "BENGALI", "GURMUKHI",
+            "GUJARATI", "ORIYA", "TAMIL", "TELUGU", "KANNADA", "MALAYALAM",
+            "SINHALA", "THAI", "LAO", "TIBETAN", "MYANMAR", "KHMER",
+        ):
+            if name.startswith(prefix + " "):
+                return prefix
+        return None
+
+    def pictograph(c: str) -> bool:
+        cp = ord(c)
+        return (
+            0x1F000 <= cp <= 0x1FAFF
+            or 0x2600 <= cp <= 0x27BF
+            or cp in {0x2640, 0x2642, 0x2695, 0x2764}
+        )
+
+    left = text[index - 1]
+    right = text[index + 1]
+    if ch == "\u200d":
+        j = index - 1
+        while j >= 0 and (text[j] == "\ufe0f" or 0x1F3FB <= ord(text[j]) <= 0x1F3FF):
+            j -= 1
+        if j >= 0 and pictograph(text[j]) and pictograph(right):
+            return True
+    ls, rs = script(left), script(right)
+    return ls is not None and ls == rs and (
+        unicodedata.category(left)[0] in {"L", "M"}
+        and unicodedata.category(right)[0] in {"L", "M"}
+    )
+
+
+def _only_natural_joiners(text: str) -> bool:
+    matches = list(_HIDDEN_UNICODE_RE.finditer(text))
+    if text.startswith("\ufeff"):
+        matches = [m for m in matches if m.start() != 0]
+    return bool(matches) and all(_natural_joiner(text, m.start()) for m in matches)
+
+
 _SCANNABLE_EXTS = {".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".py", ".ts", ".js", ".cursorrules", ".windsurfrules"}
 
 
@@ -175,7 +223,11 @@ def scan_redteam(target: str | Path) -> ScanResult:
                     target=rel,
                     line=line_no,
                     evidence=f"Hidden covert Unicode character {codepoint} at line {line_no}",
-                    severity=Severity.LOW if _zwsp_only_in_comments(text) else None,
+                    severity=(
+                        Severity.LOW
+                        if _zwsp_only_in_comments(text) or _only_natural_joiners(text)
+                        else None
+                    ),
                 )
             )
 

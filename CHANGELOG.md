@@ -34,6 +34,20 @@
 - **Plugin bundle scanner (PLG001-PLG003)**: reviews Cursor, Claude Code, Codex, and Antigravity plugin bundles as one trust unit, flagging risky hook commands, unpinned or plaintext plugin MCP servers, and components that escape the bundle or conflict with bundled skills. The scanner belongs to the ai-security module.
 
 ### Precision improvements
+- **Bundled Python distributions (PLG002)**: existing versioned wheels and source distributions referenced as local files inside a plugin are treated as pinned. Missing, remote, unversioned, and out-of-bundle references are still reported.
+- **Unreferenced helper scripts (SKL037)**: visible helpers with no risky behavior are reported at low severity; hidden or risky helpers retain their severity.
+- **Consequential actions (MCP026–MCP028)**: messages distinguish software actions from physical-device actions, and local Python decorator wrappers can supply tool annotations.
+- **Mounted server authentication (MCP029)**: follows registered ASGI authentication gates across local imports before reporting an unprotected MCP server.
+- **Documentation installation advice (SKL011)**: unpinned pip installation advice in documentation is low severity, and repeated identical advice is grouped across the repository with every additional location retained.
+- **Windows launchers (MCP008)**: fixed `cmd /c` launches without shell operators are no longer reported as dangerous wrappers; unpinned packages launched this way are still checked.
+- **Container image description (MCP007)**: the rule title and description now cover both packages and container images.
+- **Routine logs (OPT030)**: untimestamped text with bare log-level names requires a log file or explicit log context; bracketed log entries remain recognized.
+- **Trace intent (TRC027, TRC028)**: tool definitions and catalog events are not treated as invocations; existence checks, read-only GraphQL queries, and search requests are recognized as reads.
+- **Agent replies (TRC026)**: verified informational replies and bounded exchanges are distinguished from delegation loops.
+- **Network passwords (NET003)**: checks are limited to network-device configurations and include the file path and redacted evidence.
+- **Integrity advisories (PRO002, OPT032)**: missing-integrity advisories are informational and repeated advisories for the same component are grouped. Malformed integrity references retain their severity, and OPT032 continues to report repeated context.
+- **Missing lockfiles (MMON007)**: a missing MCP tool lockfile is low severity; invalid lockfiles and tool drift retain their severity.
+- **Natural joined characters (RTM003)**: joiners used only within emoji sequences or non-Latin writing systems are low severity; other hidden characters remain critical.
 - Report an unpinned MCP server package once when both the generic MCP check and the plugin check identify the same server at the same location; retain the other rule as an alias.
 - **Scanner robustness and precision**: parse multiline YAML scalars, continue directory scans past unsupported agent configurations and placeholder JWKS entries, and suppress compiler warnings emitted while parsing Python source. Consolidate redundant unpinned-package and provenance findings, retain secondary rule identifiers, and reduce false alarms for documentation links, commented-out plugin commands, evaluation fixtures, and files authored in a consuming project.
 - **Benchmark prompt copies (OPT032)**: directory scans exclude prompts stored in bench, benchmark, and benchmarks directories from cross-file duplicate comparisons while preserving comparisons between maintained prompt files.

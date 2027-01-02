@@ -307,6 +307,64 @@ def _exact_version(spec: str) -> bool:
     return bool(re.fullmatch(r"v?\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?", spec))
 
 
+_VERSION = (
+    r"(?:v|[0-9]+!)?[0-9]+(?:\.[0-9]+)*"
+    r"(?:(?:a|b|rc)[0-9]+|\.post[0-9]+|\.dev[0-9]+)*"
+    r"(?:\+[a-z0-9]+(?:\.[a-z0-9]+)*)?"
+)
+_LOCAL_DISTRIBUTION_PREFIX = re.compile(
+    r"^(?:\./|(?:\$\{(?:CURSOR_PLUGIN_ROOT|CLAUDE_PLUGIN_ROOT|PLUGIN_ROOT)\}"
+    r"|\$(?:CURSOR_PLUGIN_ROOT|CLAUDE_PLUGIN_ROOT|PLUGIN_ROOT))/)"
+)
+
+
+def _bundled_versioned_distribution(bundle: Path, spec: str) -> bool:
+    """An existing Python distribution inside this plugin is a fixed local artifact."""
+    spec = _normalize_plugin_refs(spec)
+    prefix = _LOCAL_DISTRIBUTION_PREFIX.match(spec)
+    if not prefix:
+        return False
+    relative = spec[prefix.end():]
+    if not relative or re.search(r"[\x00-\x1f$:*?\[\]@%\\]", relative):
+        return False
+    parts = relative.split("/")
+    if any(part in {"", ".."} for part in parts):
+        return False
+    filename = parts[-1]
+    versioned = False
+    if filename.endswith(".whl"):
+        wheel = filename[:-4].split("-")
+        if len(wheel) in (5, 6):
+            name, version = wheel[0], wheel[1]
+            tags = wheel[-3:]
+            build_ok = len(wheel) == 5 or bool(re.fullmatch(r"[0-9][A-Za-z0-9_.]*", wheel[2]))
+            versioned = bool(
+                re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9_.]*[A-Za-z0-9])?", name)
+                and re.fullmatch(_VERSION, version, re.IGNORECASE)
+                and build_ok
+                and all(re.fullmatch(r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*", tag) for tag in tags)
+            )
+    else:
+        for suffix in (".tar.gz", ".zip", ".tar.bz2", ".tar.xz"):
+            if filename.endswith(suffix):
+                stem = filename[:-len(suffix)]
+                name, sep, version = stem.rpartition("-")
+                versioned = bool(
+                    sep
+                    and re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9_.]*[A-Za-z0-9])?", name)
+                    and re.fullmatch(_VERSION, version, re.IGNORECASE)
+                )
+                break
+    if not versioned:
+        return False
+    try:
+        resolved = _bundle_resolve(bundle / relative)
+        resolved.relative_to(_bundle_resolve(bundle))
+        return _bundle_is_file(resolved)
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
 def scan_plugin_bundle(manifest: Path, root: Path) -> list:
     findings = []
     bundle = _bundle_root(manifest)
@@ -402,7 +460,10 @@ def scan_plugin_bundle(manifest: Path, root: Path) -> list:
                     else:
                         at = spec.rfind("@")
                         ver = spec[at + 1:] if at > 0 else ""
-                    if not ver or not _exact_version(ver):
+                    if (not ver or not _exact_version(ver)) and not (
+                        base in {"uvx", "pipx"}
+                        and _bundled_versioned_distribution(bundle, spec)
+                    ):
                         add("PLG002", target, f"Plugin '{plugin}' MCP server '{sname}' runs unpinned package '{spec}' via {base}.",
                             _line_of(path, spec), f"{base} {spec}", "high")
             url = cfg.get("url") or cfg.get("serverUrl") or cfg.get("httpUrl")

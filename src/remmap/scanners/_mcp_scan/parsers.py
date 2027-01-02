@@ -495,6 +495,173 @@ def _python_annotations(dec: ast.expr) -> dict[str, Any]:
     return {}
 
 
+def _local_decorator_annotations(tree: ast.Module, dec: ast.expr, cache: dict[str, Any]) -> dict[str, Any]:
+    """Evaluate annotations forwarded by a uniquely defined module-level tool decorator."""
+    if not isinstance(dec, ast.Call) or not isinstance(dec.func, ast.Name):
+        return {}
+    if "definitions" not in cache:
+        definitions: dict[str, Any] = {}
+        for stmt in tree.body:
+            names: list[str] = []
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names = [stmt.name]
+            elif isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                names = [a.asname or a.name.split(".")[0] for a in stmt.names]
+            elif isinstance(stmt, ast.Assign):
+                names = [t.id for t in stmt.targets if isinstance(t, ast.Name)]
+            elif isinstance(stmt, (ast.AnnAssign, ast.AugAssign)) and isinstance(stmt.target, ast.Name):
+                names = [stmt.target.id]
+            for name in names:
+                definitions[name] = stmt if name not in definitions else None
+        cache["definitions"] = definitions
+    fn = cache["definitions"].get(dec.func.id)
+    if not isinstance(fn, ast.FunctionDef) or fn.decorator_list:
+        return {}
+
+    unknown = object()
+
+    def bind(func: ast.FunctionDef, call: ast.Call, outer: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        a = func.args
+        positional = [*a.posonlyargs, *a.args]
+        env: dict[str, Any] = {}
+        defaults: dict[str, ast.expr] = {}
+        if a.defaults:
+            for arg, default in zip(positional[-len(a.defaults):], a.defaults):
+                defaults[arg.arg] = default
+        for arg, default in zip(a.kwonlyargs, a.kw_defaults):
+            if default is not None:
+                defaults[arg.arg] = default
+        for arg in [*positional, *a.kwonlyargs]:
+            env[arg.arg] = _literal(defaults[arg.arg]) if arg.arg in defaults and isinstance(defaults[arg.arg], ast.Constant) else unknown
+        if len(call.args) > len(positional):
+            return None
+        for arg, value in zip(positional, call.args):
+            env[arg.arg] = evaluate(value, outer) if outer is not None else (
+                value.value if isinstance(value, ast.Constant) else unknown
+            )
+        for kw in call.keywords:
+            if kw.arg is None or kw.arg not in env:
+                return None
+            env[kw.arg] = evaluate(kw.value, outer) if outer is not None else (
+                kw.value.value if isinstance(kw.value, ast.Constant) else unknown
+            )
+        return env
+
+    def evaluate(node: ast.AST, env: dict[str, Any]) -> Any:
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, ast.Name):
+            return env.get(node.id, unknown)
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            value = evaluate(node.operand, env)
+            return not value if isinstance(value, bool) else unknown
+        if isinstance(node, ast.IfExp):
+            test = evaluate(node.test, env)
+            if not isinstance(test, bool):
+                return unknown
+            return evaluate(node.body if test else node.orelse, env)
+        if isinstance(node, ast.Dict):
+            result: dict[str, Any] = {}
+            for k, v in zip(node.keys, node.values):
+                if k is None:
+                    return unknown
+                key = evaluate(k, env)
+                if not isinstance(key, str):
+                    return unknown
+                result[key] = evaluate(v, env)
+            return result
+        if isinstance(node, ast.Call):
+            callee = node.func
+            cname = callee.id if isinstance(callee, ast.Name) else callee.attr if isinstance(callee, ast.Attribute) else ""
+            if cname == "ToolAnnotations" and not node.args:
+                return {kw.arg: evaluate(kw.value, env) for kw in node.keywords if kw.arg}
+        return unknown
+
+    env = bind(fn, dec)
+    if env is None:
+        return {}
+
+    # Reject parameters or local variables that are reassigned or mutated.
+    writes: dict[str, int] = {}
+    for n in ast.walk(fn):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            writes[n.id] = writes.get(n.id, 0) + 1
+    parameters = {a.arg for a in [*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs]}
+
+    def invalid_assignments(body: list[ast.stmt]) -> bool:
+        for stmt in body:
+            if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+                targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+                for target in targets:
+                    if not isinstance(target, ast.Name) or target.id in parameters or writes.get(target.id) != 1:
+                        return True
+            elif isinstance(stmt, (ast.AugAssign, ast.If, ast.For, ast.While, ast.Try, ast.With, ast.Delete, ast.Global, ast.Nonlocal)):
+                return True
+        return False
+
+    if invalid_assignments(fn.body) or any(writes.get(name) for name in parameters):
+        return {}
+
+    registered: list[ast.Call] = []
+
+    def collect(body: list[ast.stmt], local: dict[str, Any], allow_nested: bool) -> None:
+        for stmt in body:
+            value = None
+            if isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.Return)):
+                value = stmt.value
+            if isinstance(value, ast.Call):
+                if _is_mcp_tool_decorator(value):
+                    registered.append(value)
+                elif allow_nested and isinstance(value.func, ast.Name):
+                    collector(value, local)
+            elif allow_nested and isinstance(stmt, ast.FunctionDef) and not stmt.decorator_list:
+                inner = dict(local)
+                if not invalid_assignments(stmt.body):
+                    for arg in [*stmt.args.posonlyargs, *stmt.args.args, *stmt.args.kwonlyargs]:
+                        inner[arg.arg] = unknown
+                    collect(stmt.body, inner, False)
+            if isinstance(value, ast.Call):
+                collector(value, local)
+            if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+                targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+                for target in targets:
+                    if isinstance(target, ast.Name) and stmt.value is not None:
+                        local[target.id] = evaluate(stmt.value, local)
+
+    def collector(value: ast.Call, local: dict[str, Any]) -> None:
+        for nested in ast.walk(value):
+            if isinstance(nested, ast.Call) and nested is not value and _is_mcp_tool_decorator(nested):
+                # Resolve nested registration calls using the current environment.
+                snapshots.append((nested, dict(local)))
+        snapshots.append((value, dict(local)))
+
+    snapshots: list[tuple[ast.Call, dict[str, Any]]] = []
+    collect(fn.body, env, True)
+
+    candidates = [(call, local) for call, local in snapshots if _is_mcp_tool_decorator(call)]
+    unique = {id(call): (call, local) for call, local in candidates}
+    if len(unique) != 1:
+        return {}
+    call, local = next(iter(unique.values()))
+    for kw in call.keywords:
+        if kw.arg == "annotations":
+            values = evaluate(kw.value, local)
+            if isinstance(values, dict):
+                aliases = {
+                    "read_only_hint": "readOnlyHint",
+                    "destructive_hint": "destructiveHint",
+                    "idempotent_hint": "idempotentHint",
+                    "open_world_hint": "openWorldHint",
+                }
+                out: dict[str, Any] = {}
+                for key, value in values.items():
+                    canonical = aliases.get(key, key)
+                    if canonical in aliases.values() and isinstance(value, bool):
+                        out[canonical] = value
+                return out
+    return {}
+
+
 def parse_python_source(file_path: str, raw_text: str) -> ParsedArtifact:
     """Extract MCP tool definitions and server indicators from Python source."""
     artifact = ParsedArtifact(file_path=file_path, artifact_kind="python", raw_text=raw_text)
@@ -518,6 +685,7 @@ def parse_python_source(file_path: str, raw_text: str) -> ParsedArtifact:
     except SyntaxError:
         return artifact
 
+    decorator_cache: dict[str, Any] = {}
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             matched_dec = None
@@ -541,6 +709,8 @@ def parse_python_source(file_path: str, raw_text: str) -> ParsedArtifact:
                         if val:
                             description = val
             tool_annotations = _python_annotations(matched_dec)
+            if not tool_annotations:
+                tool_annotations = _local_decorator_annotations(tree, matched_dec, decorator_cache)
             props: dict[str, Any] = {}
             required: list[str] = []
             defaults_offset = len(node.args.args) - len(node.args.defaults)

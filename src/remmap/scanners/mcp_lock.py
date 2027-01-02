@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
-from remmap.models import ScanResult
+from remmap.models import ScanResult, Severity
 from remmap.rules import make_finding
 from remmap.scanners.common import (
     FIXTURE_DIR_NAMES,
@@ -802,6 +802,7 @@ def scan_mcp_lock(target: str | Path) -> ScanResult:
                 "MMON007",
                 target=safe_text(root.name),
                 message=f"No MCP tool lockfile found; create {DEFAULT_LOCKFILE} with remmap mcp lock.",
+                severity=Severity.LOW,
             )
         )
         return result

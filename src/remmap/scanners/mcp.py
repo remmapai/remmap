@@ -848,7 +848,13 @@ def _audit_mcp_json(data: Any, rel: str, raw_text: str = "") -> list[Finding]:
                         )
                     )
 
-            if cmd_base in _SHELL_CMDS and any(a in ("-c", "/c", "-Command") for a in args):
+            from remmap.scanners.mcp_alternative_launch import fixed_windows_launch
+
+            if (
+                cmd_base in _SHELL_CMDS
+                and any(a in ("-c", "/c", "-Command") for a in args)
+                and fixed_windows_launch(cmd, args) is None
+            ):
                 findings.append(
                     make_finding(
                         "MCP008",

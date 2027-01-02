@@ -465,6 +465,69 @@ def _subsections(doc: _Doc, delimiters: dict[int, str]) -> list[int]:
 
 
 
+_LOG_CONTEXT = re.compile(
+    r"(?i)^(?:(?:the\s+)?(?:following|below|attached|pasted|collected|captured|recorded)\s+)*"
+    r"(?:(?:application|app|server|service|system|runtime|build|debug|trace|runtime)\s+)?"
+    r"(?:logs?|log\s+(?:entries|output|lines|records))(?:\s+(?:below|follow|are\s+below))?\s*:?\s*$"
+    r"|^(?:here\s+(?:are|is)|following\s+(?:are|is))\s+(?:the\s+)?"
+    r"(?:(?:application|server|service|system|runtime)\s+)?(?:logs?|log\s+entries|log\s+output)\s*:?\s*$"
+)
+_LINE_TIMESTAMP = re.compile(rf"^(?:\[{_TIMESTAMP}\]|{_TIMESTAMP})[ \t]+")
+
+
+def _identified_log_run(doc: _Doc, rel: str, start: int, end: int) -> bool:
+    lines = doc.lines
+    routine = []
+    diagnostics = []
+    for k in range(start, end):
+        match = _LOG.match(lines[k])
+        level = (match.group("bracket") or match.group("plain")) if match else ""
+        if level in ("INFO", "DEBUG", "TRACE"):
+            routine.append((lines[k], match))
+        else:
+            diagnostics.append(lines[k])
+    if routine and all(_LINE_TIMESTAMP.match(line) for line, _ in routine):
+        # Diagnostic entries remain in the compressed output, so an intervening
+        # untimestamped diagnostic does not change the surrounding log format.
+        return True
+    if routine and all(match and match.group("bracket") for _, match in routine):
+        # Bracketed level markers distinguish pasted log output from bare
+        # informational headings or instructional notes.
+        return True
+    if PurePosixPath(rel).suffix.lower() == ".log":
+        return True
+
+    # Determine whether the run is inside a recognized log fence.
+    fence: tuple[str, int, str] | None = None
+    for line in lines[:start]:
+        m = _FENCE.match(line)
+        if not m:
+            continue
+        if fence is None:
+            info = m.group(2).strip().lower().split()
+            fence = (m.group(1)[0], len(m.group(1)), info[0] if info else "")
+        elif m.group(1)[0] == fence[0] and len(m.group(1)) >= fence[1] and not m.group(2).strip():
+            fence = None
+    if fence is not None and fence[2] in {"log", "logs"}:
+        return True
+
+    previous = start - 1
+    while previous >= 0 and (not lines[previous].strip() or (fence is not None and _FENCE.match(lines[previous]))):
+        previous -= 1
+        if start - previous > 4:
+            return False
+    if previous >= 0:
+        intro = lines[previous].replace("**", "").replace("__", "").strip()
+        intro = re.sub(r"^#{1,6}\s+", "", intro).strip()
+        if _LOG_CONTEXT.fullmatch(intro) or re.fullmatch(
+            r"(?i)(?:collected|captured|recorded|pasted|attached)[ ]+"
+            r"(?:application|server|service|system|runtime)[ ]+output[ ]*:",
+            intro,
+        ):
+            return True
+    return False
+
+
 def _logs(doc: _Doc, rel: str, text: str) -> list[Finding]:
     if _LOG_EXACT.search(text):
         return []
@@ -482,6 +545,8 @@ def _logs(doc: _Doc, rel: str, text: str) -> list[Finding]:
             i += 1
         end = i
         if end - start < 8:
+            continue
+        if not _identified_log_run(doc, rel, start, end):
             continue
         previous = start - 1
         while previous >= 0 and (not lines[previous].strip() or _FENCE.match(lines[previous])):

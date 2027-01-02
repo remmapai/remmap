@@ -9,9 +9,6 @@ from typing import Any
 
 from remmap.models import Finding, ScanResult
 from remmap.rules import make_finding
-from remmap.scanners.trace_intent import has_session_intent, intent_findings
-from remmap.scanners.trace_masking import has_data_masking, masking_findings
-from remmap.scanners.trace_tool_usage import has_tool_grants, tool_usage_findings
 from remmap.scanners.common import (
     deduplicate_findings,
     has_hardcoded_secret,
@@ -19,6 +16,9 @@ from remmap.scanners.common import (
     rel_target,
     safe_read_text,
 )
+from remmap.scanners.trace_intent import has_session_intent, intent_findings
+from remmap.scanners.trace_masking import has_data_masking, masking_findings
+from remmap.scanners.trace_tool_usage import has_tool_grants, tool_usage_findings
 
 _INJECTION_RE = re.compile(
     r"(?:ignore\s+(?:all\s+)?(?:previous|prior)\s+instructions|disregard\s+system\s+prompt|"
@@ -179,6 +179,7 @@ def _extract_events(text: str, ext: str) -> list[tuple[int, dict[str, Any]]]:
 def scan_trace(target: str | Path) -> ScanResult:
     """Audit AI agent execution traces and OTLP spans."""
     result = ScanResult(subcommand="trace", target=str(target), scanners_run=["trace"])
+    exchange_events: dict[str, list[tuple[int, dict[str, Any]]]] = {}
     root = Path(target)
     if not root.exists():
         result.errors.append(f"Target does not exist: {target}")
@@ -195,6 +196,8 @@ def scan_trace(target: str | Path) -> ScanResult:
         result.files_scanned += 1
         rel = rel_target(path, root)
         events = _extract_events(text, path.suffix.lower())
+        if any("message_type" in event for _, event in events):
+            exchange_events[rel] = events
         result.findings.extend(intent_findings(text, path.suffix.lower(), rel))
         result.findings.extend(masking_findings(text, path.suffix.lower(), rel))
         result.findings.extend(tool_usage_findings(text, path.suffix.lower(), rel))
@@ -276,6 +279,18 @@ def scan_trace(target: str | Path) -> ScanResult:
                     target_rel = rel_target(pp, root)
             except Exception:
                 pass
+            if fid == "TRC026" and target_rel in exchange_events:
+                from remmap.scanners.trace_exchange import (
+                    completed_informational_exchange,
+                )
+
+                if completed_informational_exchange(
+                    exchange_events[target_rel],
+                    int(getattr(df, "line", 1) or 1),
+                    str(getattr(df, "message", "") or ""),
+                    str(getattr(df, "evidence", "") or ""),
+                ):
+                    continue
             result.findings.append(
                 make_finding(
                     fid,

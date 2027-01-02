@@ -22,6 +22,10 @@ _MUTATIONS = {
 }
 _READ_ACTIONS = {"read", "list", "get", "search", "query", "fetch", "none"}
 _RESULT_TYPES = {"tool_result", "tool_output", "tool_response", "function_result"}
+_METADATA_TYPES = {
+    "tool_definition", "tool_definitions", "tools_list", "tool_list",
+    "tools/list", "tool_catalog", "list_tools",
+}
 _NOT_EXECUTED = {"blocked", "denied", "cancelled", "canceled", "skipped", "not_executed", "rejected"}
 _URL_KEYS = ("url", "uri", "endpoint", "destination_url", "target_url", "webhook_url")
 _HTTP_TOOLS = {"http", "https", "fetch", "request", "curl", "api", "url", "web"}
@@ -224,8 +228,12 @@ def _calls(event: dict[str, Any]) -> list[tuple[str, dict[str, Any], Any, list[A
     role = _lower(event.get("role"))
     if role in ("tool", "function") or _skipped(event):
         return []
-    for field in ("type", "event"):
-        if _lower(event.get(field)) in _RESULT_TYPES:
+    for field in ("type", "event", "event_type"):
+        if _lower(event.get(field)) in _RESULT_TYPES or _lower(event.get(field)) in _METADATA_TYPES:
+            return []
+    metadata_attrs = _attrs(event)
+    for field in ("event.type", "event.name", "remmap.event.type"):
+        if _lower(metadata_attrs.get(field)) in _METADATA_TYPES:
             return []
     calls: list[tuple[str, dict[str, Any], Any, list[Any]]] = []
     nested = event.get("tool_calls")
@@ -267,6 +275,89 @@ def _words(name: str) -> list[str]:
     return [w for w in re.split(r"[^A-Za-z0-9]+", local.lower()) if w]
 
 
+def _read_only_http_post(name: str, args: dict[str, Any]) -> bool:
+    from remmap.scanners.trace_graphql import is_read_only_graphql
+
+    body_keys = [k for k in ("body", "json", "data", "payload") if k in args]
+    if len(body_keys) > 1:
+        return False
+    body: Any = args[body_keys[0]] if body_keys else None
+    if isinstance(body, str):
+        try:
+            body = json.loads(body)
+        except (ValueError, RecursionError):
+            return False
+    if body is not None and not isinstance(body, dict):
+        return False
+
+    payloads = [args] + ([body] if isinstance(body, dict) else [])
+    for payload in payloads:
+        for key in ("method_override", "mutation", "subscription", "_method"):
+            if key in payload:
+                return False
+        for key in ("action", "action_type"):
+            if key in payload and _lower(payload[key]) not in _READ_ACTIONS:
+                return False
+        headers = payload.get("headers")
+        if isinstance(headers, dict):
+            for key in headers:
+                if str(key).lower() in {"x-http-method-override", "x-http-method", "x-method-override"}:
+                    return False
+
+    raw_url = next((args[k] for k in _URL_KEYS if isinstance(args.get(k), str)), "")
+    try:
+        parsed = urlsplit(raw_url)
+        path = parsed.path.rstrip("/").lower()
+    except ValueError:
+        return False
+
+    documents: list[Any] = []
+    for payload in payloads:
+        if (
+            'query' in payload and isinstance(payload['query'], str)
+            and not re.search('/(?:search|_search)$', path) and (payload is body or not body_keys)
+        ):
+            documents.append(payload["query"])
+        if "graphql" in payload:
+            documents.append(payload["graphql"])
+
+    if len(documents) == 1:
+        if parsed.query:
+            return False
+        if not path.endswith(("/graphql", "/api/graphql")):
+            return False
+        payload = body if isinstance(body, dict) else args
+        allowed = {"query", "graphql", "variables", "operationName", "extensions"}
+        if payload is args:
+            allowed |= set(_URL_KEYS) | {"method", "headers"}
+        else:
+            outer_allowed = set(_URL_KEYS) | {"method", "headers"} | set(body_keys)
+            if set(args) - outer_allowed:
+                return False
+        if set(payload) - allowed:
+            return False
+        if "extensions" in payload:
+            return False
+        return isinstance(documents[0], str) and is_read_only_graphql(documents[0])
+
+    # Dedicated search endpoints only accept search parameters. Reject unknown
+    # fields so a mixed read/write request remains classified as a write.
+    if documents or parsed.query:
+        return False
+    if not re.search(r"/(?:search|_search)$", path):
+        return False
+    payload = body if isinstance(body, dict) else {}
+    if not payload:
+        return False
+    outer_allowed = set(_URL_KEYS) | {"method", "headers"} | set(body_keys)
+    if set(args) - outer_allowed:
+        return False
+    return set(payload) <= {
+        "query", "q", "search", "filter", "filters", "limit", "offset",
+        "page", "page_size", "cursor", "sort", "size", "from",
+    }
+
+
 def _mutation(name: str, args: dict[str, Any], action: Any) -> bool:
     explicit = _lower(action)
     if explicit in _READ_ACTIONS:
@@ -276,12 +367,20 @@ def _mutation(name: str, args: dict[str, Any], action: Any) -> bool:
     words = _words(name)
     if not words:
         return False
+    if (
+        len(words) > 1
+        and words[-1] == "exists"
+        and not set(words[:-1]) & {"if", "and", "then", "or", "unless", "until"}
+    ):
+        return False
     if words[-1] in ("preview", "summary") or ("dry" in words and "run" in words):
         return False
     if words[0] in _HTTP_TOOLS or (len(words) > 1 and words[1] in _HTTP_TOOLS and words[0] in ("make", "do")):
         method = args.get("method")
         if isinstance(method, str):
             upper = method.strip().upper()
+            if upper == "POST" and _read_only_http_post(name, args):
+                return False
             if upper in ("POST", "PUT", "PATCH", "DELETE"):
                 return True
             if upper in ("GET", "HEAD", "OPTIONS"):

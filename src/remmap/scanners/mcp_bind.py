@@ -1086,7 +1086,32 @@ def scan_mcp_bind(target: str | Path) -> tuple[list[Finding], int]:
             rel = str(path.relative_to(base))
         except ValueError:
             rel = path.name
-        findings.extend(analyze_source(path, text, rel))
+        source_findings = analyze_source(path, text, rel)
+        if path.suffix.lower() == ".py" and any(f.rule_id == RULE_ID for f in source_findings):
+            from remmap.scanners.mcp_asgi import mounted_asgi_authentication
+
+            try:
+                protection = mounted_asgi_authentication(path, root)
+            except (ValueError, RecursionError, OSError):
+                protection = None
+            if protection:
+                updated: list[Finding] = []
+                for f in source_findings:
+                    if f.rule_id != RULE_ID:
+                        updated.append(f)
+                        continue
+                    if protection == "bearer" or _HOST_ORIGIN_CHECK_RE.search(_strip_comments(text, ".py")):
+                        continue
+                    f.message = re.sub(
+                        r" with no authentication middleware detected(?: and )?",
+                        " with ",
+                        f.message,
+                        count=1,
+                    )
+                    f.severity = Severity.MEDIUM
+                    updated.append(f)
+                source_findings = updated
+        findings.extend(source_findings)
     findings.extend(_scan_manifests(root))
     return findings, scanned
 

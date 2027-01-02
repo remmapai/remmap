@@ -352,7 +352,7 @@ def _pattern_allows_wildcards(prop: dict[str, Any], topic: bool) -> str | None:
     return None
 
 
-def scan_iot_tool(tool: ExtractedTool, file_path: str, make: MakeFinding) -> list[Finding]:
+def _scan_iot_tool(tool: ExtractedTool, file_path: str, make: MakeFinding) -> list[Finding]:
     """Run IoT / physical-action rules MCP040-MCP042 against one tool."""
     findings: list[Finding] = []
     props = _schema_properties(tool.input_schema)
@@ -515,4 +515,86 @@ def scan_iot_tool(tool: ExtractedTool, file_path: str, make: MakeFinding) -> lis
                         )
                     )
 
+    return findings
+
+
+_SOFTWARE_DEVICE_WORDS = frozenset({
+    "alarm", "alarms", "blind", "blinds", "switch", "switches", "ac",
+    "lock", "locks", "robot", "robots", "gate", "gates", "cover", "covers",
+    "plug", "plugs", "socket", "sockets", "relay", "relays", "matter",
+})
+_SOFTWARE_OBJECTS = frozenset({
+    "case", "cases", "incident", "incidents", "alert", "alerts", "ticket", "tickets",
+    "email", "emails", "gmail", "mail", "mailbox", "playbook", "playbooks",
+    "workflow", "workflows", "rule", "rules", "detection", "detections",
+    "account", "accounts", "user", "users", "record", "records", "file", "files",
+    "message", "messages", "run", "approval", "approvals", "issue", "issues",
+    "log", "logs", "siem", "soc", "secops", "waf", "acl", "acls", "firewall",
+    "kubernetes", "database", "transaction", "transactions", "project", "task",
+    "session", "sessions", "query", "search", "notification", "entities",
+})
+_EXPLICIT_PHYSICAL = re.compile(
+    r"\b(?:smart home|home assistant|iot|ot device|physical|zigbee|zwave|z wave|"
+    r"garage|door|doors|thermostat|hvac|homeassistant|smarthome|gpio|"
+    r"actuator|actuators|mqtt|modbus|plc|hardware|appliance|siren|"
+    r"burglar alarm|fire alarm|smoke alarm|window blinds|"
+    r"open blinds|close blinds|motor|motors|valve|valves|light|lights|lamp|lamps)\b",
+    re.IGNORECASE,
+)
+_NONPHYSICAL_PHRASES = re.compile(
+    r"\b(?:false alarms?|security alarms?|siem alarms?|soc alarms?|"
+    r"blind (?:spots?|to|carbon cop(?:y|ies)|cop(?:y|ies))|"
+    r"lock(?:s|ed|ing)? (?:the )?(?:playbooks?|accounts?|records?|files?|transactions?|rows?)|"
+    r"(?:file|record|account|database|distributed) locks?|"
+    r"(?:group|chat|chatbot|notification) robots?|"
+    r"(?:email|mail|smtp|message) relays?|"
+    r"web ac ls?)\b",
+    re.IGNORECASE,
+)
+
+
+def _lacks_physical_context(tool: ExtractedTool) -> bool:
+    if _HA_SERVICE_TOOL_RE.search(tool.name):
+        return False
+    hits = _device_noun_hits(tool)
+    text = " ".join([tool.name or "", tool.description or "", *list(_schema_properties(tool.input_schema))])
+    normalized = " ".join(_tokens(text))
+    cleaned = _NONPHYSICAL_PHRASES.sub(" ", normalized)
+    if _EXPLICIT_PHYSICAL.search(cleaned):
+        return False
+    remaining = hits & set(_tokens(cleaned))
+    if remaining - _SOFTWARE_DEVICE_WORDS:
+        return False
+    name = set(_tokens(tool.name))
+    name_remaining = name & hits
+    # Direct device-control names such as open_blinds or trigger_alarm remain physical.
+    if name_remaining and (not name & _SOFTWARE_OBJECTS) and name_remaining - {'ac'}:
+        name_text = " ".join(_tokens(tool.name))
+        if _NONPHYSICAL_PHRASES.sub(" ", name_text).split() == name_text.split():
+            return False
+    if not remaining:
+        return True
+    return bool(
+        name & _SOFTWARE_OBJECTS
+        or _NONPHYSICAL_PHRASES.search(normalized)
+        or remaining <= {"ac"}
+        or set(_tokens(cleaned)) & {
+            "siem", "soc", "incident", "incidents", "kubernetes", "playbook",
+            "email", "emails", "workflow", "detection",
+        }
+    )
+
+
+def scan_iot_tool(tool: ExtractedTool, file_path: str, make: MakeFinding) -> list[Finding]:
+    """Retain safety checks while reserving physical-control wording for devices."""
+    findings = _scan_iot_tool(tool, file_path, make)
+    if not findings or not _lacks_physical_context(tool):
+        return findings
+    for finding in findings:
+        finding.message = (
+            finding.message.replace("Physical-actuation tool", "Consequential-action tool")
+            .replace("Physical-control tool", "Consequential-action tool")
+            .replace("IoT/OT tool", "Consequential-action tool")
+            .replace("changes physical or device state", "changes data or initiates a consequential action")
+        )
     return findings

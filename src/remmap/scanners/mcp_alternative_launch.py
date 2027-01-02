@@ -60,6 +60,48 @@ def _container(args: list[str]) -> tuple[str, str] | None:
     return None
 
 
+def fixed_windows_launch(command: str, args: list[str]) -> list[str] | None:
+    """Return the inner invocation for a fixed cmd /c launch without shell syntax."""
+    base = re.split(r"[/\\]", command.strip())[-1].lower()
+    if base not in {"cmd", "cmd.exe"} or len(args) < 2 or args[0].lower() != "/c":
+        return None
+    inner = list(args[1:])
+    for value in inner:
+        if not value or re.search(r"""[&|<>^%!$(){};*?"'\x60\x00-\x1f\x7f]""", value):
+            return None
+    if len(inner) == 1:
+        inner = inner[0].split(" ")
+        if any(not value for value in inner):
+            return None
+    elif any(any(ch.isspace() for ch in value) for value in inner):
+        return None
+    executable = inner[0].lower()
+    allowed = {
+        "npx", "npx.cmd", "node", "node.exe", "uvx", "uvx.exe", "pipx", "pipx.exe",
+        "python", "python.exe", "python3", "python3.exe", "bun", "bun.exe",
+        "bunx", "bunx.cmd", "deno", "deno.exe",
+    }
+    if executable not in allowed:
+        return None
+    nested = {
+        "cmd", "cmd.exe", "sh", "sh.exe", "bash", "bash.exe", "zsh", "powershell",
+        "powershell.exe", "pwsh", "pwsh.exe", "wscript", "cscript", "call", "start",
+    }
+    for value in inner[1:]:
+        lower = value.lower()
+        leaf = re.split(r"[/\\]", lower)[-1]
+        if leaf in nested:
+            return None
+        option = lower.split("=", 1)[0]
+        if option in {
+            "-c", "--call", "-e", "--eval", "-p", "--print", "--interactive",
+            "--inspect", "--inspect-brk", "--require", "-r", "--import", "--loader",
+            "eval",
+        }:
+            return None
+    return inner
+
+
 def alternative_mcp_launch(command: str, args: list[str], depth: int = 0) -> tuple[str, str] | None:
     """Return (mutable package, launcher), or None for pinned, local, or unrelated launches."""
     if depth > 3 or not command:
@@ -67,6 +109,9 @@ def alternative_mcp_launch(command: str, args: list[str], depth: int = 0) -> tup
     base = _base(command)
     args = list(args)
     if base == "cmd":
+        fixed = fixed_windows_launch(command, args)
+        if fixed is not None and len(args) == 2:
+            args = ["/c", *fixed]
         for i, a in enumerate(args):
             if a.lower() in {"/c", "/k", "//c", "//k"}:
                 if i + 1 < len(args):

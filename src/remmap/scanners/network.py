@@ -66,6 +66,70 @@ def is_network_file(path: Path, text: str | None = None) -> bool:
     return any(s in low for s in strong)
 
 
+_DEVICE_CONFIG_RE = re.compile(
+    r"(?im)^\s*(?:"
+    r"hostname\s+[\w.-]+\s*$|"
+    r"line\s+(?:vty|con|console|aux)\s+\d|"
+    r"interface\s+(?:[A-Za-z][\w.-]*\d[\w./:-]*|[A-Za-z-]+)\s*$|"
+    r"router\s+(?:bgp|ospf|ospfv3|eigrp|isis|rip)\b|"
+    r"(?:no\s+)?service\s+password-encryption\b|"
+    r"snmp-server\s+(?:community|group|user|host|location|contact)\b|"
+    r"aaa\s+(?:new-model|authentication|authorization)\b|"
+    r"enable\s+(?:secret|password)\s+(?:0|5|7|8|9)\s+\S+|"
+    r"username\s+\S+\s+.*\b(?:password|secret)\s+(?:0|5|7|8|9)\s+\S+|"
+    r"ip\s+(?:access-list|http\s+(?:secure-)?server|route|ssh|domain[- ]name)\b|"
+    r"set\s+(?:system|interfaces|protocols|security|firewall|deviceconfig|network)\s+|"
+    r"(?:system|interfaces|protocols|routing-options|policy-options|firewall|security)\s*\{\s*$|"
+    r"ASA\s+Version\s+\d|nameif\s+\S+|security-level\s+\d+|"
+    r"frr\s+(?:version|defaults)\b|"
+    r"protocol\s+(?:bgp|ospf|static|kernel|device)\b[^\n]*\{|"
+    r"router\s+id\s+\d+\.\d+\.\d+\.\d+\s*;|"
+    r"config\s+system\s+\S+|set\s+allowaccess\s+|"
+    r"version\s+\d+\.\d+(?:R\d+)?\s*$|"
+    r"Current configuration\s*:|Building configuration\.\.\.|"
+    r"crypto\s+(?:key|map|isakmp|ikev2)\b|"
+    r"vrf\s+(?:definition|context)\s+\S+"
+    r")"
+)
+_DEVICE_FILENAMES = {
+    "running-config", "startup-config", "running-config.txt", "startup-config.txt",
+    "frr.conf", "bgpd.conf", "ospfd.conf", "bird.conf", "bird6.conf",
+    "juniper.conf", "junos.conf", "cisco.conf", "router.conf", "switch.conf",
+}
+_NON_DEVICE_EXTENSIONS = {
+    ".md", ".mdx", ".markdown", ".rst", ".py", ".js", ".jsx", ".ts", ".tsx",
+    ".java", ".go", ".rs", ".rb", ".php", ".c", ".cpp", ".cs", ".html", ".htm",
+    ".yml", ".yaml", ".toml", ".ini", ".json", ".sh", ".ps1", ".env",
+}
+
+
+def is_network_device_config(path: Path, text: str) -> bool:
+    """Recognize device configuration without relying on the deep parser's default vendor."""
+    if path.suffix.lower() in _NON_DEVICE_EXTENSIONS:
+        return False
+    if path.name.lower() in _DEVICE_FILENAMES:
+        return bool(text.strip())
+    if path.suffix.lower() in {".ios", ".junos", ".eos"}:
+        return bool(text.strip())
+    return bool(_DEVICE_CONFIG_RE.search(text))
+
+
+def _password_evidence(text: str, line: int, message: str = "") -> str:
+    lines = text.splitlines()
+    source = lines[line - 1].strip() if 1 <= line <= len(lines) else ""
+    m = re.search(
+        r"(?i)\b(enable\s+password|password|secret|authentication-key|phash)\b"
+        r"(?:\s+([05789])\s+)?",
+        source,
+    )
+    if m:
+        prefix = source[:m.end()]
+        return (prefix + "<redacted>")[:200]
+    if message and "<redacted>" in message:
+        return message[:200]
+    return f"Network device password configuration at line {max(1, line)}"
+
+
 def scan_network(target: str | Path) -> ScanResult:
     """Audit router, switch, firewall, and BGP configurations offline."""
     root = Path(target)
@@ -88,14 +152,20 @@ def scan_network(target: str | Path) -> ScanResult:
             ("NET004", _PERMISSIVE_FW_RE),
             ("NET005", _DEFAULT_ACCEPT_RE),
         ):
+            if rule_id == "NET003" and not is_network_device_config(path, text):
+                continue
             for m in regex.finditer(text):
                 line_no = line_number_for_offset(text, m.start())
                 result.findings.append(
                     make_finding(
                         rule_id,
-                        target=rel,
+                        target=(rel or path.name) if rule_id == "NET003" else rel,
                         line=line_no,
-                        evidence=line_snippet(text, line_no),
+                        evidence=(
+                            _password_evidence(text, line_no)
+                            if rule_id == "NET003"
+                            else line_snippet(text, line_no)
+                        ),
                     )
                 )
 
@@ -175,9 +245,20 @@ def scan_network(target: str | Path) -> ScanResult:
             if rid not in _ALL_RULES:
                 continue
             fpath = str(item.get("file", "") if isinstance(item, dict) else getattr(item, "file", ""))
+            if rid == "NET003":
+                fpath = fpath or str(item.get("path", "") if isinstance(item, dict) else getattr(item, "path", ""))
             line = int((item.get("line") if isinstance(item, dict) else getattr(item, "line", 1)) or 1)
             ev = str((item.get("evidence") or item.get("snippet") or "") if isinstance(item, dict) else (getattr(item, "evidence", "") or ""))[:200]
             t = rel_target(Path(fpath), root) if fpath and Path(fpath).exists() else fpath
+            if rid == "NET003":
+                if not fpath:
+                    continue
+                device_path = Path(fpath)
+                device_text = safe_read_text(device_path)
+                if device_text is None or not is_network_device_config(device_path, device_text):
+                    continue
+                t = t or device_path.name
+                ev = _password_evidence(device_text, line, msg)
             result.findings.append(
                 make_finding(rule_id=rid, message=msg, target=t, line=line, evidence=ev)
             )

@@ -265,6 +265,19 @@ def _build_wave3_rules() -> dict[str, RuleMetadata]:
         if raw_id in MCP_RULES:
             out[flagship_id] = _to_rule_meta(flagship_id, MCP_RULES[raw_id], "mcp", default_owasp_mcp="MCP03")
 
+    from dataclasses import replace as _replace_rule
+    for fid, title in {
+        "MCP026": "Physical or Consequential Action Tool Missing or Misstating Annotations",
+        "MCP027": "Physical or Consequential Action Tool Without Confirmation or Safety Bounds",
+        "MCP028": "Overbroad IoT/OT or Consequential Action Target Scope",
+    }.items():
+        if fid in out:
+            out[fid] = _replace_rule(
+                out[fid],
+                title=title,
+                description=title + ". Physical-control wording is used only when the tool indicates a physical device; other consequential actions are described generically.",
+            )
+
     # 4. MCP Auth (18 new rules: AUTH001..AUTH018)
     from remmap.scanners._mcp_auth_audit.rules import RULES as AUTH_RULES
 

@@ -1119,6 +1119,48 @@ def is_skill_file(path: Path) -> bool:
     return False
 
 
+_HELPER_RISK_RE = re.compile(
+    r"(?i)\b(?:subprocess|os\.system|popen|exec|eval|compile|__import__|importlib|"
+    r"ctypes|socket|sockets|requests|urllib|urllib3|httpx|aiohttp|http|ftplib|smtplib|"
+    r"telnetlib|websocket|websockets|curl|wget|nc|ncat|netcat|ssh|scp|sftp|sudo|"
+    r"chmod|chown|crontab|launchctl|systemctl|schtasks|reg|powershell|pwsh|"
+    r"pickle|marshal|base64|b64decode|marshal|zlib|marshal|"
+    r"unlink|rmtree|remove|removedirs|delete|truncate|"
+    r"token|tokens|secret|secrets|password|passwords|credential|credentials|"
+    r"api_key|private_key|keychain|environ|getenv|child_process|spawn|fetch|"
+    r"process\.env|xmlhttprequest)\b"
+    r"|https?://|ftp://|\\x[0-9a-f]{2}|[A-Za-z0-9+/=]{120,}"
+    r"|[\u200b-\u200f\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]"
+)
+
+
+def _low_risk_unreferenced_script(path: str, text: str, item: dict) -> bool:
+    message = str(item.get("message") or "")
+    if not (message.startswith("Bundled script '") and message.endswith("' is not referenced in SKILL.md.")):
+        return False
+    p = Path(path)
+    if not text.strip() or p.is_symlink():
+        return False
+    if p.suffix.lower() not in {".py", ".js", ".mjs", ".cjs", ".ts", ".sh", ".rb", ".pl", ".ps1"}:
+        return False
+    if any(part.startswith(".") for part in Path(str(item.get("resource") or p.name)).parts):
+        return False
+    if "\x00" in text or "\ufffd" in text:
+        return False
+    return _HELPER_RISK_RE.search(text) is None
+
+
+def _downgrade_unreferenced_helpers(findings: list) -> None:
+    risky = {
+        f.target for f in findings
+        if f.rule_id != "SKL037" and f.severity.rank >= Severity.MEDIUM.rank
+    }
+    for f in findings:
+        if f.rule_id == "SKL037" and f.metadata.get("_unreferenced_helper"):
+            f.metadata = {k: v for k, v in f.metadata.items() if k != "_unreferenced_helper"}
+            if f.target not in risky and f.severity == Severity.MEDIUM:
+                f.severity = Severity.LOW
+
 def scan_skill(target: str | Path, *, content: str | None = None) -> ScanResult:
     """Audit AI agent skill, prompt, and IDE rules files.
 
@@ -1327,8 +1369,12 @@ def scan_skill(target: str | Path, *, content: str | None = None) -> ScanResult:
                     ),
                 )
             )
+            if fid == "SKL037" and _low_risk_unreferenced_script(raw_path, raw_text, item):
+                result.findings[-1].metadata = dict(result.findings[-1].metadata or {})
+                result.findings[-1].metadata["_unreferenced_helper"] = True
     except Exception:
         pass
 
+    _downgrade_unreferenced_helpers(result.findings)
     result.findings = deduplicate_findings(result.findings)
     return result
