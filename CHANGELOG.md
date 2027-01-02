@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Agent security regression suites**: opt-in `remmap regression` turns RTM006-RTM010 scenario findings into reproducible offline CI cases, checks updated recordings against the original policy, compares baselines, and groups results by OWASP Agentic category. See [docs/REGRESSION-SUITES.md](docs/REGRESSION-SUITES.md).
 - **Session chain analysis (TRC038-TRC042)**: opt-in `session-chains` module correlates recorded agent tool calls to detect exfiltration through successive steps, intermediate storage, and other agents, as well as privilege escalation after prompt injection or authorization denial. Enable with `remmap scan . --modules session-chains`.
 - **Tool result and retrieved content inspection (RTM011-RTM015)**: opt-in runtime checks in ToolGuard and the stdio MCP proxy inspect tool results before they re-enter model context; `build_untrusted_context` checks and labels retrieved documents. The opt-in `untrusted-content` module audits recorded tool results and retrieval events. See [docs/UNTRUSTED-CONTENT.md](docs/UNTRUSTED-CONTENT.md).
 - **Cost anomaly and denial-of-wallet detection (TRC032-TRC037)**: opt-in `cost-anomalies` module checks AI traces, Python request handlers, and AI gateway or middleware configuration for spending spikes, expensive calls without progress, unbounded fan-out, input-controlled spending, missing scoped spending caps, and token amplification. Enable with `remmap scan . --modules cost-anomalies`.
@@ -27,11 +28,13 @@
 - **Plugin bundle scanner (PLG001-PLG003)**: reviews Cursor, Claude Code, Codex, and Antigravity plugin bundles as one trust unit, flagging risky hook commands, unpinned or plaintext plugin MCP servers, and components that escape the bundle or conflict with bundled skills. The scanner belongs to the ai-security module.
 
 ### Precision improvements
+- **Benchmark prompt copies (OPT032)**: directory scans exclude prompts stored in bench, benchmark, and benchmarks directories from cross-file duplicate comparisons while preserving comparisons between maintained prompt files.
 - **Agent payment context (PAY001-PAY005)**: distinguishes reusable payment SDK adapters, protocol implementations, and merchant-side handlers from outgoing agent payments; recognizes default and chained spending controls and authorization in directly imported sibling modules; audits dependency manifests only when they declare payment configuration; preserves protective instructions and keeps signing-secret analysis scoped to values that carry the secret.
 - **Curated project memory (MEM002, MEM005)**: treats version-controlled project guidance without memory metadata as persistent documentation while retaining checks for unsafe instructions; excludes sample documentation and build or test configuration from automatic memory discovery unless they declare a memory marker.
 - **Context-aware compression (OPT029-OPT032)**: preserves instructions repeated across distinct subsections, expected outputs, diagnostic references, and aligned reference columns; recommends shortening structural section delimiters; combines conditional cross-file duplicates into one informational finding per repository. Set `REMMAP_DETAILED_OPT032=1` to obtain detailed conditional findings.
 
 ### Fixed
+- **Automatic trace detection**: JSON files whose events or spans contain arrays or other non-object values no longer interrupt automatic scans; valid tool grants alongside those values are still detected.
 - **Shared instruction context (OPT032)**: excludes document-specific navigation, introductions attached to the following list or code block, and instructions whose relative links resolve to different files; estimated savings include only the remaining instructions.
 - **Numbered code listings (OPT031)**: preserves indentation in converted code listings with consecutive bare, colon-separated, or bar-separated line numbers while retaining findings for excess whitespace in prose.
 - **Plugin package options and hook paths (PLG002, PLG003)**: checks the package selected after launcher options and recognizes quoted plugin-root variables in hook scripts, while retaining findings for unpinned packages and paths outside the bundle.

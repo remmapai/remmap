@@ -819,9 +819,20 @@ def scan_context_compression(
         active[rel] = [unit for unit in units if not any(i in doc.removed for i in unit.indices)]
         findings.extend(_whitespace(doc, rel, text))
 
+    # Benchmark copies are historical inputs, not independently maintained prompts.
+    benchmark_docs = {
+        rel for rel in docs
+        if directory_scan and any(
+            part.lower() in {"bench", "benchmark", "benchmarks"}
+            for part in PurePosixPath(rel.replace("\\", "/")).parts[:-1]
+        )
+    }
+
     # Long identical paragraphs are already reported by OPT006.
     long_blocks: dict[str, set[str]] = defaultdict(set)
     for rel in sorted(docs):
+        if rel in benchmark_docs:
+            continue
         for unit in active[rel]:
             if len(unit.block) > 200 and not is_citation(unit.block):
                 long_blocks[unit.block].add(rel)
@@ -830,6 +841,8 @@ def scan_context_compression(
     bundles: dict[str, tuple[str, str] | None] = {}
     for rel in sorted(docs):
         bundles[rel] = distribution(root, rel)
+        if rel in benchmark_docs:
+            continue
         pending: dict[bool, list[tuple[_Unit, str, _Unit]]] = {True: [], False: []}
         for unit in active[rel]:
             if len(" ".join(unit.key.split())) > 200 or _contextual_cross_file_unit(docs[rel], unit):

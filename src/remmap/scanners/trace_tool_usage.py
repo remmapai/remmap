@@ -104,7 +104,9 @@ def _grant(event: dict[str, Any], strict: bool) -> list[str] | None:
     return None
 
 
-def dedicated_grant(event: dict[str, Any]) -> bool:
+def dedicated_grant(event: Any) -> bool:
+    if not isinstance(event, dict):
+        return False
     return (
         (event.get("type") == "tool_grants" or event.get("event") == "tool_grants")
         and _lower(event.get("role")) not in _UNTRUSTED
@@ -126,7 +128,7 @@ def has_tool_grants(obj: Any) -> bool:
     for key in ("events", "spans"):
         items = obj.get(key)
         if isinstance(items, list) and any(
-            dedicated_grant(item) for item in items[:50]
+            dedicated_grant(item) for item in items[:50] if isinstance(item, dict)
         ):
             return True
     resources = obj.get("resourceSpans")

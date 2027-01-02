@@ -343,3 +343,36 @@ def test_cli_json_and_disable_rule(tmp_path):
     assert [f["rule_id"] for f in json.loads(second.stdout)["findings"] if f["rule_id"] in COMPRESSION_RULES] == [
         "OPT030",
     ]
+
+
+@pytest.mark.parametrize("directory", ["bench", "benchmark", "Benchmarks"])
+def test_benchmark_snapshots_excluded_from_cross_file_duplicates(tmp_path, directory):
+    documents = {
+        f"{directory}/draft/prompt.md": B + "\n",
+        f"{directory}/final/prompt.md": B + "\n",
+        "prompts/a.md": B + "\n",
+        "prompts/b.md": B + "\n",
+    }
+    found = scan_context_compression(tmp_path, documents, detailed_conditional=True)
+    cross = [f for f in found if f.rule_id == "OPT032"]
+    assert [f.target for f in cross] == ["prompts/b.md"]
+    assert cross[0].metadata["duplicated_from"] == ["prompts/a.md"]
+
+    del documents["prompts/b.md"]
+    found = scan_context_compression(tmp_path, documents, detailed_conditional=True)
+    assert not [f for f in found if f.rule_id == "OPT032"]
+
+    explicit = scan_context_compression(
+        tmp_path, documents, detailed_conditional=True, directory_scan=False
+    )
+    assert [f for f in explicit if f.rule_id == "OPT032"]
+
+
+def test_similarly_named_directories_keep_cross_file_duplicates(tmp_path):
+    documents = {
+        "benchmarking/prompt.md": B + "\n",
+        "prompt-benchmark/prompt.md": B + "\n",
+        "prompts/prompt.md": B + "\n",
+    }
+    found = scan_context_compression(tmp_path, documents, detailed_conditional=True)
+    assert len([f for f in found if f.rule_id == "OPT032"]) == 2

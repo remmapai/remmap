@@ -39,3 +39,5 @@ Long duplicate paragraphs across files remain covered by OPT006, and large fence
 Review findings before editing. Keep duplicated instructions when a prompt or skill must remain self-contained, and keep complete logs when the task depends on every entry.
 
 OPT031 also preserves converted code listings that begin at least three consecutive lines with sequential line numbers, either bare or followed by a colon or vertical bar. OPT032 excludes navigation instructions about the current document and introductory lines ending in a colon before a list, table, or code block. If relative links in otherwise identical instructions resolve to different files, those instructions are not treated as shared.
+
+During directory scans, OPT032 excludes files in `bench`, `benchmark`, and `benchmarks` directories from cross-file duplicate comparisons.

@@ -155,3 +155,7 @@ Each file can be at most 2 MiB and contain up to 500 scenarios, with up to 1,000
 One run accepts up to 50 packs and 2,000 scenarios.
 Unknown fields, duplicate JSON keys, duplicate scenario IDs, and references to current or future turns are rejected.
 Pack names and scenario IDs must contain 1–80 letters, digits, dots, underscores, or hyphens, and start with a letter or digit.
+
+## Regression suites
+
+To save scenario findings as reusable CI tests and compare later recordings with a baseline, see [agent security regression suites](REGRESSION-SUITES.md).

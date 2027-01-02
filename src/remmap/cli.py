@@ -733,6 +733,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_scenario_arguments(p_red)
 
+    from remmap.regression import add_regression_parser
+
+    add_regression_parser(sub)
+
     p_rules = sub.add_parser("rules", help="List built-in RemMap security & optimization rules and OWASP/ATLAS mappings.")
     p_rules.add_argument("--scanner", default=None, help="Filter rules by scanner name.")
     p_rules.add_argument("--search", default=None, help="Filter rules by keyword, OWASP/ATLAS tag, or CWE.")
@@ -974,6 +978,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if is_scenario_command(args):
             return run_scenario_command(args)
+
+    if args.subcommand == "regression":
+        from remmap.regression import run_regression_command
+
+        return run_regression_command(args)
 
     if args.subcommand == "inventory":
         from remmap.inventory import run_inventory_command
