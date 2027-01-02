@@ -4,7 +4,7 @@ Languages: [English](README.md) · [简体中文](README.zh-CN.md) · [日本語
 
 > 英文 [README.md](README.md) 与英文文档为官方权威参考版本。
 
-**面向 AI 智能体、MCP、ML 模型、Snowflake 与软件供应链的一体化开源安全与优化 CLI（v0.28.4）。**
+**面向 AI 的 AI：不止于 MCP 的开源安全与优化 CLI。可检查智能体技能、指令文件、A2A 智能体卡片、提示词、LLM 网关、模型文件、CI 工作流和 MCP 服务器。**
 
 零运行时依赖（Python 3.10+；内置 Python 3.10 TOML 解析器）。所有子命令原生支持 **SARIF 2.1.0**、**OCSF 1.3.0 Security Finding**（`class_uid: 2001`）以及 **OWASP Agentic Top 10（`ASI01`–`ASI10`）/ OWASP MCP Top 10（`MCP01`–`MCP10`）** 映射。
 

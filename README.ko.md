@@ -4,7 +4,7 @@ Languages: [English](README.md) · [简体中文](README.zh-CN.md) · [日本語
 
 > 영어 [README.md](README.md) 및 영어 문서가 공식 기준 문서입니다.
 
-**AI 에이전트, MCP, ML 모델, Snowflake 및 소프트웨어 공급망을 위한 통합 오픈소스 보안·최적화 CLI (v0.28.4).**
+**AI를 위한 AI: MCP를 넘어서는 오픈소스 보안 및 최적화 CLI입니다. 에이전트 스킬, 지침 파일, A2A 에이전트 카드, 프롬프트, LLM 게이트웨이, 모델 파일, CI 워크플로 및 MCP 서버를 확인하세요.**
 
 런타임 의존성 0개(Python 3.10+, Python 3.10용 TOML 파서 내장). 모든 하위 명령에서 **SARIF 2.1.0**, **OCSF 1.3.0 Security Finding**(`class_uid: 2001`), **OWASP Agentic Top 10(`ASI01`–`ASI10`) / OWASP MCP Top 10(`MCP01`–`MCP10`)** 태깅을 기본 지원합니다.
 

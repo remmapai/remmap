@@ -4,7 +4,7 @@ Languages: [English](README.md) · [简体中文](README.zh-CN.md) · [日本語
 
 > 英語の [README.md](README.md) および英語ドキュメントが公式リファレンスです。
 
-**AI エージェント・MCP・ML モデル・Snowflake・ソフトウェアサプライチェーン向け統合オープンソース セキュリティ＆最適化 CLI（v0.28.4）。**
+**AI のための AI：MCP の枠を超えたオープンソースのセキュリティ＆最適化 CLI です。エージェントスキル、指示ファイル、A2A エージェントカード、プロンプト、LLM ゲートウェイ、モデルファイル、CI ワークフロー、MCP サーバーをチェックできます。**
 
 ランタイム依存ゼロ（Python 3.10+、Python 3.10 向け TOML パーサー同梱）。すべてのサブコマンドで **SARIF 2.1.0**、**OCSF 1.3.0 Security Finding**（`class_uid: 2001`）、**OWASP Agentic Top 10（`ASI01`–`ASI10`）/ OWASP MCP Top 10（`MCP01`–`MCP10`）** タグをネイティブ出力します。
 

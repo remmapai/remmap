@@ -4,7 +4,7 @@ Languages: [English](README.md) · [简体中文](README.zh-CN.md) · [日本語
 
 > Le fichier [README.md](README.md) et la documentation en anglais font référence.
 
-**CLI open-source unifiée de sécurité et d'optimisation pour l'IA, MCP, les agents, les modèles ML, Snowflake et la chaîne logistique logicielle (v0.28.4).**
+**L’IA pour l’IA : une CLI open-source de sécurité et d’optimisation qui va au-delà de MCP. Vérifiez les compétences des agents, les fichiers d’instructions, les cartes d’agents A2A, les prompts, les passerelles LLM, les fichiers de modèles, les workflows CI et les serveurs MCP.**
 
 Zéro dépendance à l'exécution (Python 3.10+ ; analyseur TOML intégré pour Python 3.10). Export natif **SARIF 2.1.0**, **OCSF 1.3.0 Security Finding** (`class_uid: 2001`) et marquage **OWASP Agentic Top 10 (`ASI01`–`ASI10`) / OWASP MCP Top 10 (`MCP01`–`MCP10`)** sur toutes les sous-commandes.
 

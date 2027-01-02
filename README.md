@@ -2,7 +2,7 @@
 
 Languages: [English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Português (Brasil)](README.pt-BR.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
-**Unified AI, MCP, Agentic, ML Model & Snowflake Security CLI.**
+**AI for AI: an open-source security and optimization CLI that goes beyond MCP. Check agent skills, instruction files, A2A agent cards, prompts, LLM gateways, model files, CI workflows, and MCP servers.**
 
 Zero runtime dependencies (Python 3.10+; includes a bundled TOML parser for Python 3.10). Native **SARIF 2.1.0**, **OCSF 1.3.0 Security Finding** (`class_uid: 2001`), and **OWASP Agentic Top 10 (`ASI01`–`ASI10`) / OWASP MCP Top 10 (`MCP01`–`MCP10`)** tagging across every subcommand.
 
