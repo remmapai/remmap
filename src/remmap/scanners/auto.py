@@ -346,6 +346,13 @@ def scan_auto(target: str | Path, *, allowed_scanners: set[str] | None = None) -
         combined.files_scanned += lock_res.files_scanned
         combined.errors.extend(lock_res.errors)
         combined.findings.extend(lock_res.findings)
+    if allowed_scanners is not None and "provenance" in allowed_scanners:
+        from remmap.scanners.provenance import scan_provenance
+        provenance_res = scan_provenance(root)
+        combined.scanners_run.append("provenance")
+        combined.files_scanned += provenance_res.files_scanned
+        combined.errors.extend(provenance_res.errors)
+        combined.findings.extend(provenance_res.findings)
     from remmap.scanners.agent_runtime_checks import append_agent_runtime_checks
     for runtime_module in ("a2a", "gateway"):
         if runtime_module not in needed and (allowed_scanners is None or runtime_module in allowed_scanners):
@@ -406,4 +413,7 @@ def scan_auto(target: str | Path, *, allowed_scanners: set[str] | None = None) -
                     continue
             merged.append(finding)
         combined.findings = merged
+    if allowed_scanners is not None and "provenance" in allowed_scanners:
+        from remmap.scanners.provenance import deduplicate_provenance
+        combined.findings = deduplicate_provenance(combined.findings)
     return combined

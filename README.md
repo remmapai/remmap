@@ -326,6 +326,12 @@ Run `remmap mcp lock tools.json` to pin approved MCP tool definitions in a commi
 The opt-in scan `remmap scan . --modules mcp-lock --fail-on critical` applies MMON003, MMON004, and MMON007.
 See [MCP tool-definition lockfile](docs/MCP-LOCKFILE.md) for supported inputs and lockfile updates.
 
+### MCP server, skill, and plugin provenance
+
+Run `remmap scan . --modules provenance --fail-on none` to audit the sources of configured MCP servers, skills, and plugins offline.
+See [provenance checks](docs/PROVENANCE.md) for supported configurations and integrity metadata.
+This module is excluded from default scans and preset profiles.
+
 ## Output Formats & CI Gating
 
 Every scanner supports `--format text|json|jsonl|sarif|ocsf` and `--fail-on critical|high|medium|low|none`:

@@ -137,13 +137,19 @@ MODULES: dict[str, RemMapModule] = {
         scanners=("mcp_lock",),
         category="AI Security",
     ),
+    "provenance": RemMapModule(
+        name="provenance",
+        description="Opt-in offline provenance audit of MCP servers, skills, and plugins (PRO001-PRO005).",
+        scanners=("provenance",),
+        category="AI Security",
+    ),
 }
 
 PROFILES: dict[str, tuple[str, ...]] = {
     "agent": ("ai-security", "finops", "redteam"),
     "enterprise": ("ai-security", "infra", "supply-chain", "deps", "secrets", "compliance", "network"),
     "network": ("network", "infra"),
-    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents", "mcp-lock"}),
+    "full": tuple(name for name in MODULES if name not in {"memory", "response-actions", "agent-identity", "deps-behavior", "cost-anomalies", "untrusted-content", "session-chains", "browser-agents", "mcp-lock", "provenance"}),
 }
 
 

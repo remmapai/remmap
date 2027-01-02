@@ -3433,4 +3433,57 @@ _register(
     ),
 )
 
+_register(
+    RuleMetadata(
+        rule_id='PRO001',
+        scanner='provenance',
+        title='Mutable MCP Server, Skill, or Plugin Source',
+        description='An MCP server, skill, or plugin configuration references an unpinned package, mutable tag, branch, or direct download whose contents can change.',
+        severity=Severity.MEDIUM,
+        remediation='Pin packages to exact versions, Git sources to full commit hashes, and container images to SHA-256 digests.',
+        cwe=('CWE-829',),
+        owasp_agentic=("ASI04",),
+    ),
+    RuleMetadata(
+        rule_id='PRO002',
+        scanner='provenance',
+        title='Missing or Invalid Extension Integrity Reference',
+        description='An external MCP server, skill, or plugin source does not declare a usable integrity hash, signature, or attestation reference.',
+        severity=Severity.LOW,
+        remediation='Record a SHA-256, SHA-384, or SHA-512 hash, a signature or attestation reference, or use a full Git commit or container digest, and verify the downloaded artifact before use.',
+        cwe=('CWE-353',),
+        owasp_agentic=("ASI04",),
+    ),
+    RuleMetadata(
+        rule_id='PRO003',
+        scanner='provenance',
+        title='Look-alike MCP Server, Skill, or Plugin Name',
+        description='A configured package or repository name closely resembles a well-known MCP or agent extension source without matching it exactly.',
+        severity=Severity.HIGH,
+        remediation='Confirm the publisher and replace the source with the exact official package or repository name.',
+        cwe=('CWE-1007',),
+        owasp_agentic=("ASI04",),
+    ),
+    RuleMetadata(
+        rule_id='PRO004',
+        scanner='provenance',
+        title='Unexpected MCP Server, Skill, or Plugin Download Source',
+        description='An MCP server, skill, or plugin is downloaded from an unexpected registry, Git host, or direct URL, or over an insecure transport.',
+        severity=Severity.MEDIUM,
+        remediation="Use the publisher's default registry or a reviewed source over HTTPS. Add reviewed private registry hostnames to trustedRegistries in the configuration.",
+        cwe=('CWE-494',),
+        owasp_agentic=("ASI04",),
+    ),
+    RuleMetadata(
+        rule_id='PRO005',
+        scanner='provenance',
+        title='MCP Server Provenance Conflicts with Tool Lockfile',
+        description="A configured MCP server does not match the approved tool definitions in the project's MCP tool lockfile, or that lockfile cannot be verified.",
+        severity=Severity.HIGH,
+        remediation='Review the MCP server and its tool definitions, then run remmap mcp lock --check and update the lockfile only after approval.',
+        cwe=('CWE-345',),
+        owasp_agentic=("ASI04",),
+    ),
+)
+
 enrich_compliance_metadata(RULES)

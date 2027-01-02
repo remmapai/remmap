@@ -24,7 +24,7 @@ def test_v0260_rules_registered() -> None:
     assert "OPT020" in RULES
     assert "A2A023" in RULES
     assert "A2A024" in RULES
-    assert len(RULES) == 1016
+    assert len(RULES) == 1021
     assert "pr-comment" in SUPPORTED_FORMATS
     assert "html" in SUPPORTED_FORMATS
 

@@ -1,0 +1,61 @@
+{
+  "mcpServers": {
+    "files": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem@1.2.3",
+        "/data"
+      ],
+      "sha256": "abababababababababababababababababababababababababababababababab"
+    },
+    "fetch": {
+      "command": "uvx",
+      "args": [
+        "mcp-server-fetch==2025.1.1"
+      ],
+      "provenance": {
+        "attestationUrl": "https://example.com/attestations/fetch"
+      }
+    },
+    "container": {
+      "command": "docker",
+      "args": [
+        "run",
+        "--rm",
+        "-i",
+        "ghcr.io/example/mcp-server@sha256:abababababababababababababababababababababababababababababababab"
+      ]
+    },
+    "local": {
+      "command": "node",
+      "args": [
+        "./server.js"
+      ]
+    },
+    "hosted": {
+      "url": "https://mcp.example.com/mcp"
+    }
+  },
+  "plugins": [
+    {
+      "name": "local",
+      "source": "./plugins/local"
+    },
+    {
+      "name": "review",
+      "source": {
+        "source": "github",
+        "repo": "anthropics/skills",
+        "sha": "1234567890abcdef1234567890abcdef12345678"
+      }
+    }
+  ],
+  "skills": [
+    {
+      "name": "notes",
+      "source": "https://downloads.example.com/notes-1.0.0.zip",
+      "sha256": "abababababababababababababababababababababababababababababababab"
+    }
+  ]
+}

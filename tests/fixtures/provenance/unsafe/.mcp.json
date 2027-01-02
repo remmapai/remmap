@@ -1,0 +1,36 @@
+{
+  "mcpServers": {
+    "floating": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-fylesystem@latest",
+        "/data"
+      ]
+    },
+    "registry": {
+      "command": "uvx",
+      "args": [
+        "--index-url",
+        "https://packages.example.net/simple",
+        "mcp-server-fetch==2025.1.1"
+      ]
+    }
+  },
+  "plugins": [
+    {
+      "name": "branch",
+      "source": {
+        "source": "github",
+        "repo": "example/agent-plugin",
+        "ref": "main"
+      }
+    }
+  ],
+  "skills": [
+    {
+      "name": "download",
+      "source": "https://downloads.example.net/skill.zip"
+    }
+  ]
+}

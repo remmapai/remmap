@@ -371,7 +371,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--checklist", default=None, help="Print a read-only first-responder checklist (list, linux, macos, windows, cloud, ai-agent).")
         _add_common_flags(p)
         if name == "scan":
-            p.add_argument("--modules", default=None, help="Comma-separated modules to enable (see: remmap modules). Opt-in browser-agents checks browser and computer-use agents (BRW001-BRW005).")
+            p.add_argument("--modules", default=None, help="Comma-separated modules to enable (see: remmap modules). Opt-in browser-agents checks browser and computer-use agents (BRW001-BRW005). Opt-in provenance checks MCP server, skill, and plugin sources (PRO001-PRO005).")
             p.add_argument("--only", default=None, help="Comma-separated scanner or module names to run exclusively (e.g. --only optimization).")
             p.add_argument("--disable-modules", default=None, help="Comma-separated modules to disable.")
             p.add_argument(
@@ -653,9 +653,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_mods = sub.add_parser(
         "modules",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         help="List available RemMap flagship modules, rule counts, and preset profiles.",
         description="List available RemMap flagship modules, rule counts, and preset profiles.",
-        epilog="Opt-in browser and computer-use checks: remmap scan . --modules browser-agents",
+        epilog="Opt-in browser and computer-use checks: remmap scan . --modules browser-agents\nOpt-in extension provenance checks: remmap scan . --modules provenance",
     )
     p_mods.add_argument("-f", "--format", choices=("text", "json"), default="text")
 
