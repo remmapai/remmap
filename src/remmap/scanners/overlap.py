@@ -89,6 +89,36 @@ def consolidate_overlapping_findings(findings: list[Finding], *, repeated_docume
                 continue
         result.append(f)
 
+    # Plugin and generic MCP checks can report the same unpinned server.
+    # Keep the generic finding and retain the plugin rule and advice.
+    merged_plugins: list[Finding] = []
+    surviving_ids = {id(f) for f in result}
+    for f in result:
+        if f.rule_id == "PLG002" and f.line:
+            marker = f.message.find("MCP server '")
+            if marker > 0 and f.message.startswith("Plugin '") and " runs unpinned package '" in f.message:
+                suffix = f.message[marker:]
+                primary = next(
+                    (
+                        other
+                        for other in locations.get((_target(f), f.line), [])
+                        if other.rule_id == "MCP007"
+                        and id(other) in surviving_ids
+                        and other.message == suffix
+                    ),
+                    None,
+                )
+                if primary is not None:
+                    _merge(primary, f, preserve_advice=True)
+                    aliases = list(primary.metadata.get("aliases", []))
+                    for alias in (f.metadata or {}).get("aliases", []):
+                        if alias != primary.rule_id and alias not in aliases:
+                            aliases.append(alias)
+                    primary.metadata["aliases"] = aliases
+                    continue
+        merged_plugins.append(f)
+    result = merged_plugins
+
     if not repeated_documentation:
         return result
 

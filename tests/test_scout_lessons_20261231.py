@@ -249,9 +249,16 @@ def test_scan_runs_plugin_scanner_and_module_toggle(tmp_path: Path) -> None:
     _write(bundle / "mcp.json", json.dumps({"mcpServers": {"browser": {"command": "npx", "args": ["@example/mcp"]}}}))
     result = scan_auto(tmp_path)
     assert "plugins" in result.scanners_run
-    assert _ids(result, "PLG002")
+    def plugin_findings(scan_result):
+        return [
+            f for f in scan_result.findings
+            if f.rule_id == "PLG002" or "PLG002" in (f.metadata or {}).get("aliases", [])
+        ]
+
+    assert plugin_findings(result)
     disabled = scan_auto(tmp_path, allowed_scanners={"skill"})
     assert not _ids(disabled, "PLG002")
+    assert not plugin_findings(disabled)
 
 
 def _skill(root: Path, body: str) -> Path:
