@@ -38,6 +38,28 @@ With a root-level `session_id` or `trace_id`, that intent applies to that sessio
 
 Each field is optional. An invalid field is ignored. A bare `*` is not a valid domain pattern.
 
+## Natural-language restrictions
+
+The analyzer recognizes a limited set of natural-language restrictions in explicit `intent.user_request` fields and recorded user messages.
+For example, a recorded event with `role` set to `user` can contain:
+
+```text
+This session is read-only. Only use the tools read_file and fetch_page. Only access the domain docs.example.com.
+```
+
+Read-only instructions are: read-only, read only, this session is read-only, stay read-only, do not modify anything, do not change anything, do not make any changes, do not delete anything, and do not write anything.
+Equivalent instructions include solo lectura, no modifiques nada, lecture seule, ne modifiez rien, and nur lesen.
+Tool lists can follow "only use the tool(s)" or "use only the tool(s)"; write the singular or plural form, for example "Only use the tools read_file and search".
+Domain lists can follow "only access the domain", "only access the domains", "access only the domain", "access only the domains", "only visit the domain", or "only visit the domains".
+Separate list items with commas or `and`. Each instruction may begin with `please`.
+
+The entire message must consist of recognized instructions and contain at most 2,000 characters.
+Questions, quotations, conditional instructions, and messages containing other text do not create inferred restrictions.
+User-message restrictions apply to later calls in the same session. The first such message remains in force and is checked together with explicit declarations.
+Explicit structured fields take precedence over `user_request` within the same declaration.
+Assistant messages, tool results, and instructions embedded in tool arguments do not establish these restrictions.
+This deterministic subset does not interpret arbitrary user goals; use structured intent for more complex restrictions.
+
 ## Sessions, formats, and ordering
 
 - Supported files are JSON, JSONL, and NDJSON. Events are grouped within each file by `session_id`, `sessionId`, or the `session.id` attribute, and otherwise by `trace_id` or `traceId`. When an event records both a session and a trace, other events with that trace are associated with the session if the association is unambiguous. Events without identifiers share one default session within the file.

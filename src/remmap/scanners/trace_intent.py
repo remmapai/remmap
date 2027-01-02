@@ -114,6 +114,14 @@ def _intent(value: Any) -> Intent | None:
         parsed = [_domain_pattern(d) for d in raw_domains]
         if all(d is not None for d in parsed):
             domains = tuple(d for d in parsed if d is not None)
+    natural = _natural_intent(value.get("user_request"))
+    if natural is not None:
+        if "allowed_tools" not in value:
+            tools = natural.allowed_tools
+        if "mode" not in value:
+            mode = natural.mode
+        if "allowed_domains" not in value:
+            domains = natural.allowed_domains
     if tools is None and mode is None and domains is None:
         return None
     return Intent(tools, mode, domains)
@@ -417,6 +425,91 @@ def _allowed_domain(host: str, domains: tuple[str, ...]) -> bool:
     return False
 
 
+def _natural_intent(value: Any) -> Intent | None:
+    """Recognize a small set of complete, restrictive user instructions."""
+    if not isinstance(value, str) or not value.strip() or len(value) > 2000:
+        return None
+    sentences: list[str] = []
+    current: list[str] = []
+    for i, c in enumerate(value):
+        if c == "?":
+            return None
+        if c in ";!\n" or (c == "." and (i + 1 == len(value) or value[i + 1].isspace())):
+            sentence = " ".join("".join(current).split())
+            if sentence:
+                sentences.append(sentence)
+            current = []
+        else:
+            current.append(c)
+    sentence = " ".join("".join(current).split())
+    if sentence:
+        sentences.append(sentence)
+
+    readonly = {
+        "read-only", "read only", "this session is read-only", "stay read-only",
+        "do not modify anything", "do not change anything", "do not make any changes",
+        "do not delete anything", "do not write anything",
+        "solo lectura", "no modifiques nada", "lecture seule", "ne modifiez rien",
+        "nur lesen", "andere nichts",
+    }
+    tools = None
+    domains = None
+    mode = None
+    found = False
+    for sentence in sentences:
+        lower = sentence.lower()
+        if lower.startswith("please "):
+            sentence = sentence[7:]
+            lower = sentence.lower()
+        if lower in readonly:
+            mode = "read-only"
+            found = True
+            continue
+        kind = ""
+        rest = ""
+        for prefix, category in (
+            ("only use the tools ", "tools"),
+            ("use only the tools ", "tools"),
+            ("only use the tool ", "tools"),
+            ("use only the tool ", "tools"),
+            ("only access the domains ", "domains"),
+            ("only access the domain ", "domains"),
+            ("access only the domains ", "domains"),
+            ("access only the domain ", "domains"),
+            ("only visit the domain ", "domains"),
+            ("only visit the domains ", "domains"),
+        ):
+            if lower.startswith(prefix):
+                kind = category
+                rest = sentence[len(prefix):]
+                break
+        if not kind:
+            return None
+        items = []
+        for item in (" " + rest + " ").replace(" and ", ",").split(","):
+            item = item.strip()
+            if len(item) >= 2 and item.startswith(chr(96)) and item.endswith(chr(96)):
+                item = item[1:-1]
+            if not item:
+                return None
+            items.append(item)
+        if kind == "tools":
+            if any(not all(c.isalnum() or c in "_.-/:" for c in item) for item in items):
+                return None
+            parsed_tools = frozenset(items)
+            tools = parsed_tools if tools is None else tools & parsed_tools
+        else:
+            parsed_domains = [_domain_pattern(item) for item in items]
+            if any(item is None for item in parsed_domains):
+                return None
+            values = tuple(item for item in parsed_domains if item is not None)
+            if domains is not None and domains != values:
+                return None
+            domains = values
+        found = True
+    return Intent(tools, mode, domains) if found else None
+
+
 def _declaration(event: dict[str, Any]) -> tuple[bool, Any]:
     attrs = _attrs(event)
     declared = event.get("type") == "session_intent" or event.get("event") == "session_intent"
@@ -453,7 +546,7 @@ def _safe_name(name: str) -> str:
 
 
 def intent_findings(text: str, ext: str, target: str) -> list[Finding]:
-    if "intent" not in text and "\\u" not in text:
+    if "intent" not in text and chr(34) + "role" + chr(34) not in text and "\\u" not in text:
         return []
     container, events = _parse(text, ext)
 
@@ -487,6 +580,7 @@ def intent_findings(text: str, ext: str, target: str) -> list[Finding]:
         return key_for(session, trace)
 
     active: dict[Key, Intent] = {}
+    natural_active: dict[Key, Intent] = {}
     global_intent: Intent | None = None
     if container is not None and _lower(container.get("role")) not in ("assistant", "tool", "function"):
         root_intent = _intent(container.get("intent"))
@@ -508,7 +602,13 @@ def intent_findings(text: str, ext: str, target: str) -> list[Finding]:
             # An OTLP tool span may carry both a declaration and a tool call.
             if event.get("type") == "session_intent" or event.get("event") == "session_intent":
                 continue
-        constraints = [c for c in (global_intent, active.get(key)) if c is not None]
+        if not declared and _lower(event.get("role")) == "user":
+            event_type = _lower(event.get("type") or event.get("event") or event.get("event_type"))
+            if event_type in ("", "message", "user_message", "user"):
+                natural = _natural_intent(event.get("content"))
+                if natural is not None and key not in natural_active:
+                    natural_active[key] = natural
+        constraints = [c for c in (global_intent, active.get(key), natural_active.get(key)) if c is not None]
         if not constraints:
             continue
         for name, args, action, extra in _calls(event):
